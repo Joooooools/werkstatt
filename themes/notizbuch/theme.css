@@ -1,0 +1,940 @@
+:root {
+  --bg: #f4ead7;
+  --panel: #fffaf0;
+  --panel-soft: #efe2c9;
+  --text: #33281f;
+  --muted: #6e6153;
+  --line: #dac8a7;
+  --code-bg: #efe2c9;
+  --font-main: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --notebook-serif: Georgia, "Times New Roman", ui-serif, serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-color-mode="auto"] {
+    --bg: #221b16;
+    --panel: #2b231d;
+    --panel-soft: #3a3027;
+    --text: #f2e6d2;
+    --muted: #c4b49b;
+    --line: #514231;
+    --code-bg: #18130f;
+  }
+}
+
+:root[data-color-mode="dark"] {
+  --bg: #221b16;
+  --panel: #2b231d;
+  --panel-soft: #3a3027;
+  --text: #f2e6d2;
+  --muted: #c4b49b;
+  --line: #514231;
+  --code-bg: #18130f;
+}
+
+* { box-sizing: border-box; }
+html { min-height: 100%; background: var(--bg); }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-main);
+  line-height: 1.72;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: .075em;
+  text-underline-offset: .2em;
+}
+
+a:hover { color: color-mix(in srgb, var(--accent) 76%, var(--text)); }
+
+.wrap {
+  width: min(var(--page-width), calc(100% - clamp(1.4rem, 5vw, 4.8rem)));
+  margin-inline: auto;
+}
+
+.wrap--full { width: calc(100% - clamp(1.4rem, 5vw, 4.8rem)); }
+
+.skip-link {
+  position: absolute;
+  left: -999px;
+  top: 1rem;
+  z-index: 100;
+  padding: .7rem .9rem;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.skip-link:focus { left: 1rem; }
+.is-hidden { display: none !important; }
+
+/*
+ * Notizbuch hat keinen App-Kopf und keinen redaktionellen Masthead. Marke und
+ * Navigation bilden zwei ruhige, linksbündige Zeilen – wie der Anfang einer
+ * persönlichen Seite, ohne Schreibwaren-Simulation.
+ */
+.site-header {
+  border: 0;
+  background: transparent;
+}
+
+body[data-theme="notizbuch"] .header-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(1.15rem, 2vw, 1.65rem);
+  padding-block: clamp(1.7rem, 4vw, 3.2rem) 0;
+}
+
+.brand {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: .75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.brand-text {
+  display: grid;
+  gap: .24rem;
+  min-width: 0;
+  max-width: min(100%, 44rem);
+}
+
+.brand-title {
+  color: var(--text);
+  font-family: var(--notebook-serif);
+  font-size: clamp(1.75rem, 1.4rem + 1.45vw, 2.75rem);
+  font-weight: 650;
+  line-height: calc(1.2em + 3px);
+  letter-spacing: -.038em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.brand-title::after { display: none; }
+
+.brand-subtitle {
+  color: var(--muted);
+  font-size: clamp(.9rem, .84rem + .18vw, 1rem);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.brand-logo {
+  display: block;
+  width: auto;
+  max-width: min(240px, 46vw);
+  max-height: 3.7rem;
+  object-fit: contain;
+}
+
+body[data-theme="notizbuch"] .header-actions {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding-block: .85rem 1rem;
+  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 52%, transparent);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: .8rem 1.4rem;
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem 1.15rem;
+}
+
+.nav a {
+  position: relative;
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 720;
+  letter-spacing: .035em;
+  text-decoration: none;
+}
+
+.nav a:hover,
+.nav a:focus-visible { color: var(--text); }
+
+.nav a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 100%;
+  bottom: -.28rem;
+  height: 1px;
+  background: var(--accent);
+  transition: right .16s ease;
+}
+
+.nav a:hover::after,
+.nav a:focus-visible::after { right: 0; }
+
+body[data-theme="notizbuch"] .header-search {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: .45rem;
+  min-width: 0;
+}
+
+body[data-theme="notizbuch"] .header-search input[type="search"] {
+  width: clamp(7rem, 12vw, 10.5rem);
+  min-width: 0;
+  padding: .35rem .1rem;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: .84rem;
+}
+
+body[data-theme="notizbuch"] .header-search input[type="search"]:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+body[data-theme="notizbuch"] .header-search button {
+  padding: .35rem .15rem;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 780;
+  cursor: pointer;
+}
+
+body[data-theme="notizbuch"] .header-search button:hover { border-bottom-color: var(--accent); }
+
+/* Vorhandene Kopfvarianten bleiben funktional, behalten aber den Notizbuch-Ton. */
+.header--compact .header-inner { padding-top: 1.25rem; }
+.header--compact .brand-text { display: flex; align-items: baseline; flex-wrap: wrap; gap: .35rem .7rem; }
+.header--compact .brand-title { font-size: clamp(1.45rem, 1.25rem + .7vw, 2rem); }
+.header--compact .brand-subtitle { font-size: .84rem; }
+
+.header--centered .header-inner { justify-items: center; text-align: center; }
+.header--centered .brand { justify-content: center; }
+.header--centered .brand-text { justify-items: center; }
+/* With the name of the theme in front: without it the rule lost against the three columns of the row above (FT-34). */
+body[data-theme="notizbuch"] .header--centered .header-actions { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.header--centered .nav { justify-content: center; }
+body[data-theme="notizbuch"] .header--centered .header-search { justify-self: center; }
+
+/* Minimal: nur der Name. Stärker als die Anzeige des Bereichs weiter oben, sonst bliebe er sichtbar (PK-3). */
+.header--minimal .brand-subtitle,
+body[data-theme="notizbuch"] .header--minimal .header-actions { display: none; }
+/* With the name of the theme in front: without it the room below the name lost against the padding of the header above (FT-49). */
+body[data-theme="notizbuch"] .header--minimal .header-inner { padding-bottom: 1.2rem; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+
+body[data-theme="notizbuch"] .main {
+  padding-block: clamp(3rem, 6vw, 5.8rem) clamp(4.5rem, 8vw, 7rem);
+}
+
+/*
+ * Die Seitenleiste ist eine echte Randspalte. Sie beginnt etwas später als der
+ * Inhaltsstrom und wird nicht als Stapel einzelner Karten behandelt.
+ */
+.layout.has-sidebar {
+  display: grid;
+  grid-template-columns: minmax(0, 52rem) minmax(12.5rem, 16rem);
+  gap: clamp(2.5rem, 6vw, 5.5rem);
+  align-items: start;
+  justify-content: center;
+}
+
+.layout.has-sidebar.sidebar-left {
+  grid-template-columns: minmax(12.5rem, 16rem) minmax(0, 52rem);
+}
+
+.layout.has-sidebar.sidebar-left .primary-content { grid-column: 2; }
+.layout.has-sidebar.sidebar-left .site-sidebar { grid-column: 1; grid-row: 1; }
+
+/* The content column is a container as in the other themes: sizes and hyphenation that follow the column had nothing to follow here (FT-40). */
+.primary-content { min-width: 0; container-type: inline-size; }
+
+/* Die Einleitung ist eher eine persönliche Begrüßung als ein monumentaler Hero. */
+body[data-theme="notizbuch"] .hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .8rem;
+  max-width: 49rem;
+  margin: 0 0 clamp(3.2rem, 7vw, 5.8rem);
+  padding: 0 0 0 clamp(1rem, 2.2vw, 1.6rem) !important;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body[data-theme="notizbuch"] .hero::before {
+  content: "";
+  position: absolute;
+  inset: .28rem auto .32rem 0;
+  width: 2px;
+  background: color-mix(in srgb, var(--accent) 72%, var(--line));
+}
+
+body[data-theme="notizbuch"] .hero h1 {
+  max-width: 24ch;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  font-family: var(--notebook-serif);
+  font-size: clamp(2.5rem, 1.9rem + 3.1vw, 5.15rem);
+  font-weight: 640;
+  line-height: calc(1.2em + 3px);
+  letter-spacing: -.055em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+body[data-theme="notizbuch"] .hero--small { margin-bottom: clamp(2.4rem, 5vw, 4rem); }
+body[data-theme="notizbuch"] .hero--small h1 { font-size: clamp(2.15rem, 1.75rem + 1.8vw, 3.7rem); }
+
+body[data-theme="notizbuch"] .hero p,
+.last-updated {
+  max-width: 52ch;
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--notebook-serif);
+  font-size: clamp(1.08rem, 1rem + .28vw, 1.27rem);
+  line-height: 1.58;
+}
+
+.section-block { min-width: 0; }
+.section-block > h2 {
+  margin: 0 0 .65rem;
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 800;
+  line-height: calc(1.2em + 3px);
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+
+/*
+ * Beiträge bilden einen fortlaufenden persönlichen Strom. Die Trennung entsteht
+ * durch Rhythmus und eine kurze Linie, nicht durch umschließende Flächen.
+ */
+.entry-list { display: grid; min-width: 0; }
+
+body[data-theme="notizbuch"] .entry {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .5rem;
+  margin: 0;
+  padding: clamp(1.75rem, 3.5vw, 2.8rem) 0 !important;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body[data-theme="notizbuch"] .entry::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: min(8.5rem, 32%);
+  height: 1px;
+  background: color-mix(in srgb, var(--line) 86%, transparent);
+}
+
+body[data-theme="notizbuch"] .entry:first-child { padding-top: 1.15rem !important; }
+
+body[data-theme="notizbuch"] .entry-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .65rem;
+  color: var(--muted);
+  font-size: .75rem;
+  line-height: 1.45;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+
+body[data-theme="notizbuch"] .entry-meta span + span::before {
+  content: "· ";
+  color: var(--accent);
+}
+
+body[data-theme="notizbuch"] .entry h2 {
+  max-width: 24ch;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  font-family: var(--notebook-serif);
+  font-size: clamp(1.65rem, 1.35rem + 1.15vw, 2.45rem);
+  font-weight: 650;
+  line-height: calc(1.2em + 3px);
+  letter-spacing: -.038em;
+  text-wrap: balance;
+}
+
+body[data-theme="notizbuch"] .entry h2 a {
+  color: var(--text);
+  text-decoration-color: transparent;
+  text-decoration-thickness: .075em;
+  text-underline-offset: .16em;
+}
+
+body[data-theme="notizbuch"] .entry h2 a:hover,
+body[data-theme="notizbuch"] .entry h2 a:focus-visible {
+  color: var(--text);
+  text-decoration-color: var(--accent);
+}
+
+body[data-theme="notizbuch"] .entry > p {
+  max-width: 58ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: .98rem;
+  line-height: 1.65;
+}
+
+body[data-theme="notizbuch"] .entry > .tags { margin-top: .25rem; }
+
+.entry-list--compact .entry { padding-block: 1.15rem !important; }
+.entry-list--compact .entry > p,
+.entry-list--compact .entry > .tags { display: none; }
+.entry-list--compact .entry h2 { font-size: clamp(1.35rem, 1.2rem + .55vw, 1.8rem); }
+
+/* Magazin: echte Inhaltsgruppen dürfen nebeneinander stehen, bleiben aber offen. */
+.entry-list--magazine {
+  display: grid;
+  /* Two columns - never more - where each gets 17rem, else one: beside a sidebar, in a narrow page or in the archive two columns left a headline 107 to 190 px (FT-40). */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(17rem, 40%)), 1fr));
+  gap: 0 clamp(2rem, 5vw, 4.5rem);
+}
+
+body[data-theme="notizbuch"] .entry-list--magazine .entry { align-content: start; }
+body[data-theme="notizbuch"] .entry-list--magazine .entry--featured {
+  grid-column: 1 / -1;
+  padding-block: clamp(2rem, 4.5vw, 3.6rem) !important;
+}
+body[data-theme="notizbuch"] .entry-list--magazine .entry--featured h2 {
+  max-width: 18ch;
+  /* As large as before where the content column is wide, smaller with the column (FT-40). */
+  font-size: clamp(2.2rem, min(4.6vw, 8cqw), 4.2rem);
+}
+
+.entry-image {
+  display: block;
+  overflow: hidden;
+  margin: 0 0 .85rem;
+  border: 0;
+  border-radius: .18rem;
+  background: var(--panel-soft);
+}
+
+.entry-image img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  transition: transform .18s ease;
+}
+
+.entry-image:hover img { transform: scale(1.012); }
+
+.entry-meta:empty,
+.tags:empty,
+.article .summary:empty { display: none; }
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem .72rem;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: baseline;
+  margin: 0;
+  color: var(--muted);
+  font-size: .78rem;
+  line-height: 1.45;
+  text-decoration: none;
+}
+
+.tag:hover { color: var(--accent); }
+.tag span { margin-left: .2rem; font-size: .88em; }
+
+/* Einzelbeiträge bleiben schmal, offen und etwas persönlicher gesetzt. */
+body[data-theme="notizbuch"] .article {
+  width: min(100%, 47rem);
+  max-width: 47rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.layout:not(.has-sidebar) .article { margin-inline: auto; }
+
+body[data-theme="notizbuch"] .article > .entry-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .28rem .7rem;
+  margin: 0 0 .9rem;
+  color: var(--muted);
+  font-size: .75rem;
+  line-height: 1.45;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+body[data-theme="notizbuch"] .article > .entry-meta span + span::before {
+  content: "· ";
+  color: var(--accent);
+}
+
+body[data-theme="notizbuch"] .article h1 {
+  max-width: 30ch;
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  font-family: var(--notebook-serif);
+  font-size: calc(clamp(2.65rem, 5.8vw, 5rem) * var(--article-title-scale, 1));
+  font-weight: 650;
+  line-height: calc(1.2em + 3px);
+  letter-spacing: -.052em;
+  text-wrap: balance;
+}
+
+body[data-theme="notizbuch"] .article .summary {
+  max-width: 46ch;
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-family: var(--notebook-serif);
+  font-size: clamp(1.15rem, 1.03rem + .42vw, 1.4rem);
+  line-height: 1.55;
+}
+
+body[data-theme="notizbuch"] .article > .tags { margin-bottom: 1.5rem; }
+
+body[data-theme="notizbuch"] .article > hr:first-of-type {
+  width: min(5rem, 24%);
+  margin: 0 0 clamp(2.2rem, 5vw, 3.7rem);
+  border: 0;
+  border-top: 1px solid var(--accent);
+}
+
+.article h2,
+.article h3,
+.article h4 {
+  color: var(--text);
+  font-family: var(--notebook-serif);
+  font-weight: 650;
+  line-height: calc(1.2em + 3px);
+  letter-spacing: -.025em;
+  text-wrap: balance;
+}
+
+.article h2 { margin-top: 2.45rem; font-size: clamp(1.55rem, 1.35rem + .75vw, 2.05rem); }
+.article h3 { margin-top: 2rem; font-size: clamp(1.25rem, 1.15rem + .35vw, 1.52rem); }
+.article h4 { margin-top: 1.65rem; font-size: 1.1rem; }
+
+.article p,
+.article ul,
+.article ol,
+.article blockquote,
+.article pre,
+.article table,
+.article figure { max-width: 43rem; }
+
+.article p { margin-bottom: 0; }
+.article ul,
+.article ol { padding-left: 1.35rem; }
+.article li + li { margin-top: .3rem; }
+.article a { overflow-wrap: anywhere; }
+
+.article img {
+  max-width: 100%;
+  height: auto;
+  border: 0;
+  border-radius: .18rem;
+  background: var(--panel-soft);
+}
+
+.featured-image {
+  width: min(100%, 54rem);
+  margin: 1.6rem 0 2rem;
+}
+
+.featured-image img {
+  display: block;
+  width: 100%;
+  max-height: 620px;
+  object-fit: cover;
+  border: 0;
+  border-radius: .18rem;
+}
+
+.image-block { max-width: 100%; margin: 1.7rem 0; }
+.image-block img { display: block; max-width: 100%; height: auto; }
+.image--original img { width: auto; }
+/* "Small" and "medium" hold against the width of the text column above: .article figure
+   weighed more, and such a picture filled the whole column (FD-2c). */
+.image--small, .article figure.image--small { max-width: 320px; }
+.image--medium, .article figure.image--medium { max-width: 640px; }
+.image--large { max-width: min(960px, 100%); }
+.image--full { max-width: 100%; }
+.image-align-left { margin-left: 0; margin-right: auto; }
+.image-align-center { margin-left: auto; margin-right: auto; }
+.image-align-right { margin-left: auto; margin-right: 0; }
+.image-align-right figcaption { text-align: right; }
+.image-align-center figcaption { text-align: center; }
+.image-zoom-link { display: inline-block; cursor: zoom-in; }
+.image-zoom-link img { display: block; }
+
+figcaption {
+  margin-top: .48rem;
+  color: var(--muted);
+  font-size: .86rem;
+  line-height: 1.5;
+}
+
+pre,
+code { font-family: var(--font-mono); }
+
+code {
+  padding: .1rem .3rem;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: .2rem;
+  background: var(--code-bg);
+}
+
+pre {
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-radius: .2rem;
+  background: var(--code-bg);
+}
+
+pre code { padding: 0; border: 0; background: transparent; }
+
+blockquote {
+  margin-left: 0;
+  padding: .15rem 0 .15rem 1.15rem;
+  border-left: 2px solid var(--accent);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--notebook-serif);
+  font-size: 1.08rem;
+  line-height: 1.62;
+}
+
+hr {
+  margin: 1.5rem 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.article table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.article th,
+.article td {
+  padding: .58rem .68rem;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.article th { background: var(--panel-soft); }
+
+/* Randnotizen statt Widget-Karten. */
+.site-sidebar {
+  min-width: 0;
+  margin-top: clamp(7.5rem, 13vw, 11rem);
+  color: var(--muted);
+}
+
+body[data-theme="notizbuch"] .widget {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body[data-theme="notizbuch"] .widget + .widget { margin-top: 2.45rem; }
+
+.widget h2 {
+  margin: 0 0 .72rem;
+  color: var(--text);
+  font-size: .72rem;
+  font-weight: 800;
+  line-height: calc(1.2em + 3px);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.widget p { margin: 0; font-size: .9rem; line-height: 1.62; }
+.widget ul { list-style: none; display: grid; gap: .64rem; margin: 0; padding: 0; }
+.widget li { line-height: 1.42; }
+.widget a { color: var(--muted); text-decoration: none; }
+.widget a:hover { color: var(--accent); }
+.widget-menu { display: grid; gap: .5rem; }
+.tags--widget { gap: .4rem .62rem; }
+
+/* Archive werden monatlich gruppiert, ohne Tabellenoptik. */
+.archive-month {
+  display: grid;
+  grid-template-columns: minmax(4.6rem, 6rem) minmax(0, 1fr);
+  gap: clamp(1.2rem, 3vw, 2.2rem);
+  align-items: start;
+}
+
+.archive-month + .archive-month { margin-top: 3rem; }
+
+.archive-month-heading {
+  margin: 1.25rem 0 0;
+  color: var(--muted);
+  font-family: var(--notebook-serif);
+  font-size: 1.02rem;
+  font-weight: 650;
+  line-height: calc(1.2em + 3px);
+}
+
+.archive-month .entry-list { min-width: 0; }
+.archive-month .entry:first-child { padding-top: 1rem !important; }
+
+.term-index {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 clamp(2rem, 5vw, 4rem);
+}
+
+body[data-theme="notizbuch"] .term-index .term-entry { padding-block: 1.1rem !important; }
+body[data-theme="notizbuch"] .term-index .term-entry h2 { font-size: clamp(1.3rem, 1.16rem + .5vw, 1.68rem); }
+
+.empty-public {
+  margin: 1rem 0;
+  padding: 1rem 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+}
+
+body[data-theme="notizbuch"] .search-form { margin-bottom: .5rem; }
+.search-label { display: block; margin-bottom: .45rem; color: var(--muted); font-size: .86rem; }
+body[data-theme="notizbuch"] .search-row { display: flex; gap: .6rem; flex-wrap: wrap; }
+body[data-theme="notizbuch"] .search-row input[type="search"] {
+  flex: 1 1 16rem;
+  min-width: 0;
+  padding: .62rem .1rem;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+body[data-theme="notizbuch"] .search-row input[type="search"]:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+body[data-theme="notizbuch"] .search-row button {
+  padding: .62rem .18rem;
+  border: 0;
+  border-bottom: 1px solid var(--accent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: .84rem;
+  font-weight: 780;
+  cursor: pointer;
+}
+.search-status { margin: .65rem 0 1.2rem; color: var(--muted); }
+.search-results .search-hit h2 { font-size: clamp(1.35rem, 1.2rem + .55vw, 1.75rem); }
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+  margin-top: 2rem;
+}
+
+body[data-theme="notizbuch"] .pagination a,
+body[data-theme="notizbuch"] .pagination span {
+  min-width: 2.1rem;
+  padding: .36rem .55rem;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  text-align: center;
+  text-decoration: none;
+}
+
+body[data-theme="notizbuch"] .pagination a:hover { border-bottom-color: var(--accent); color: var(--text); }
+
+.site-footer {
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
+  background: transparent;
+  color: var(--muted);
+}
+
+.footer-inner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem 1.2rem;
+  padding-block: 1.45rem 1.8rem;
+  font-size: .84rem;
+}
+
+.footer--split .footer-inner { justify-content: space-between; }
+.footer--left .footer-inner { justify-content: flex-start; }
+.footer--center .footer-inner { justify-content: center; text-align: center; }
+.footer--right .footer-inner { justify-content: flex-end; text-align: right; }
+.footer-menu { display: flex; flex-wrap: wrap; gap: .8rem; }
+.footer-menu a { color: var(--muted); text-decoration: none; }
+.footer-menu a:hover { color: var(--accent); }
+
+.nav a,
+.footer-menu a,
+.widget h2,
+.widget p,
+.widget a {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.primary-content,
+.article :where(h1, h2, h3, h4, h5, h6, p, li, blockquote, figcaption, a),
+.entry :where(h2, h3, p, li, a) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav a::after,
+  .entry-image img { transition: none; }
+}
+
+@media (max-width: 980px) {
+  body[data-theme="notizbuch"] .header-actions {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  body[data-theme="notizbuch"] .header-search { justify-self: start; width: min(100%, 24rem); }
+  body[data-theme="notizbuch"] .header-search input[type="search"] { flex: 1 1 auto; width: auto; }
+
+  .layout.has-sidebar,
+  .layout.has-sidebar.sidebar-left { display: block; }
+
+  .layout.has-sidebar.sidebar-mobile-hide .site-sidebar { display: none; }
+
+  .site-sidebar {
+    width: min(100%, 47rem);
+    margin: 4rem 0 0;
+    padding-top: 2rem;
+    border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  }
+}
+
+@media (max-width: 720px) {
+  .wrap,
+  .wrap--full { width: min(100% - 1.2rem, var(--page-width)); }
+
+  body[data-theme="notizbuch"] .header-inner { padding-top: 1.45rem; gap: 1rem; }
+  .brand-title { font-size: clamp(1.7rem, 8.8vw, 2.35rem); }
+  body[data-theme="notizbuch"] .header-actions { padding-block: .78rem .9rem; }
+  .nav { gap: .5rem .9rem; }
+  .nav a { font-size: .76rem; }
+
+  body[data-theme="notizbuch"] .main { padding-block: 2.75rem 4.7rem; }
+
+  body[data-theme="notizbuch"] .hero {
+    margin-bottom: 3.1rem;
+    padding-left: .9rem !important;
+  }
+  body[data-theme="notizbuch"] .hero h1 { font-size: clamp(2.45rem, 14vw, 4rem); }
+  body[data-theme="notizbuch"] .hero--small h1 { font-size: clamp(2.15rem, 12vw, 3.35rem); }
+
+  body[data-theme="notizbuch"] .entry { padding-block: 1.65rem !important; }
+  body[data-theme="notizbuch"] .entry h2 { font-size: clamp(1.65rem, 8.7vw, 2.3rem); }
+
+  .entry-list--magazine,
+  .term-index { grid-template-columns: minmax(0, 1fr); }
+
+  body[data-theme="notizbuch"] .article h1 { font-size: calc(clamp(2.55rem, 13.7vw, 4.25rem) * var(--article-title-scale, 1)); }
+  .article p,
+  .article ul,
+  .article ol,
+  .article blockquote,
+  .article pre,
+  .article table,
+  .article figure { max-width: 100%; }
+
+  .archive-month {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .archive-month-heading { margin: 0; padding-bottom: .35rem; border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent); }
+
+  .search-row { align-items: stretch; }
+  body[data-theme="notizbuch"] .search-row button { flex: 0 0 auto; }
+
+  .article table { display: block; overflow-x: auto; white-space: nowrap; }
+  pre { padding: .8rem; }
+}
+
+@media print {
+  .site-header,
+  .site-footer,
+  .site-sidebar,
+  .pagination,
+  .skip-link,
+  .search-bar,
+  .search-form,
+  .ws-lightbox { display: none !important; }
+
+  body { background: #fff; color: #000; }
+  .main { padding: 0; }
+  .article { max-width: none; }
+}

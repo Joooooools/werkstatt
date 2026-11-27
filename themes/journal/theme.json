@@ -1,0 +1,34 @@
+{
+  "format": "werkstatt-theme-v1",
+  "name": {
+    "de": "Journal",
+    "en": "Journal"
+  },
+  "description": {
+    "de": "redaktionell, zentrierter Masthead, schmale Lesespalte",
+    "en": "editorial, centered masthead, narrow reading column"
+  },
+  "palette": {
+    "light": {
+      "bg": "#f7f6f2",
+      "panel": "#ffffff",
+      "text": "#222330",
+      "line": "#d8d8e6",
+      "code": "#eeeef6",
+      "muted": "#686b7a",
+      "accent": "#5b4bd6"
+    },
+    "dark": {
+      "bg": "#11131c",
+      "panel": "#181b27",
+      "text": "#f1f2fa",
+      "line": "#30354a",
+      "code": "#0c0e15",
+      "muted": "#a8adc3",
+      "accent": "#a99fff"
+    }
+  },
+  "always_dark": false,
+  "auto_follows_system": true,
+  "preview_style": "system"
+}

@@ -1,0 +1,34 @@
+{
+  "format": "werkstatt-theme-v1",
+  "name": {
+    "de": "Notizbuch",
+    "en": "Notebook"
+  },
+  "description": {
+    "de": "persönlich, warm, offen",
+    "en": "personal, warm, open"
+  },
+  "palette": {
+    "light": {
+      "bg": "#f4ead7",
+      "panel": "#fffaf0",
+      "text": "#33281f",
+      "line": "#dac8a7",
+      "code": "#efe2c9",
+      "muted": "#6e6153",
+      "accent": "#8a5a24"
+    },
+    "dark": {
+      "bg": "#221b16",
+      "panel": "#2b231d",
+      "text": "#f2e6d2",
+      "line": "#514231",
+      "code": "#18130f",
+      "muted": "#c4b49b",
+      "accent": "#e0b06e"
+    }
+  },
+  "always_dark": false,
+  "auto_follows_system": true,
+  "preview_style": "serif"
+}

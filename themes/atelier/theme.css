@@ -1,0 +1,887 @@
+:root {
+  --bg: #f4f6f8;
+  --panel: #ffffff;
+  --panel-soft: #e8edf5;
+  --text: #111827;
+  --muted: #5b687c;
+  --line: #d8dee8;
+  --code-bg: #e9eef5;
+  --font-main: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --atelier-display: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-color-mode="auto"] {
+    --bg: #0b1020;
+    --panel: #11182a;
+    --panel-soft: #1a2438;
+    --text: #f3f6fc;
+    --muted: #a5b0c3;
+    --line: #29334a;
+    --code-bg: #070b16;
+  }
+}
+
+:root[data-color-mode="dark"] {
+  --bg: #0b1020;
+  --panel: #11182a;
+  --panel-soft: #1a2438;
+  --text: #f3f6fc;
+  --muted: #a5b0c3;
+  --line: #29334a;
+  --code-bg: #070b16;
+}
+
+* { box-sizing: border-box; }
+html { min-height: 100%; background: var(--bg); }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-main);
+  line-height: 1.66;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: .075em;
+  text-underline-offset: .2em;
+}
+
+a:hover { color: color-mix(in srgb, var(--accent) 76%, var(--text)); }
+
+.wrap {
+  width: min(var(--page-width), calc(100% - clamp(1.5rem, 5vw, 5.5rem)));
+  margin-inline: auto;
+}
+
+.wrap--full { width: calc(100% - clamp(1.5rem, 5vw, 5.5rem)); }
+
+.skip-link {
+  position: absolute;
+  left: -999px;
+  top: 1rem;
+  z-index: 100;
+  padding: .72rem .9rem;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+}
+.skip-link:focus { left: 1rem; }
+.is-hidden { display: none !important; }
+
+/*
+ * Atelier nutzt einen breiten, luftigen Kopf. Die Marke ist nicht in einer Box,
+ * und Navigation sowie Suche bilden eine schmale Arbeitsleiste am unteren Rand.
+ */
+.site-header {
+  border: 0;
+  background: transparent;
+}
+
+body[data-theme="atelier"] .header-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  grid-template-rows: auto auto;
+  align-items: end;
+  gap: clamp(1rem, 2.5vw, 2.2rem) clamp(1.5rem, 4vw, 4rem);
+  padding-block: clamp(1.6rem, 4vw, 3.5rem) 1rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+}
+
+.brand {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: .8rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.brand-text {
+  display: grid;
+  gap: .2rem;
+  min-width: 0;
+  max-width: min(100%, 48rem);
+}
+
+.brand-title {
+  color: var(--text);
+  font-family: var(--atelier-display);
+  font-size: clamp(1.65rem, 1.28rem + 1.45vw, 2.8rem);
+  font-weight: 790;
+  line-height: calc(1.2em + 3px);
+  letter-spacing: -.055em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.brand-title::after { display: none; }
+
+.brand-subtitle {
+  max-width: 42rem;
+  color: var(--muted);
+  font-size: clamp(.88rem, .82rem + .18vw, .98rem);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.brand-logo {
+  display: block;
+  width: auto;
+  max-width: min(240px, 46vw);
+  max-height: 3.8rem;
+  object-fit: contain;
+}
+
+body[data-theme="atelier"] .header-actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: end;
+  display: grid;
+  justify-items: end;
+  gap: .75rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: .45rem 1.15rem;
+}
+
+.nav a {
+  position: relative;
+  padding-block: .2rem;
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 730;
+  letter-spacing: .035em;
+  text-decoration: none;
+}
+
+.nav a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 100%;
+  bottom: -.1rem;
+  height: 1px;
+  background: var(--accent);
+  transition: right .16s ease;
+}
+.nav a:hover,
+.nav a:focus-visible { color: var(--text); }
+.nav a:hover::after,
+.nav a:focus-visible::after { right: 0; }
+
+body[data-theme="atelier"] .header-search {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .45rem;
+  min-width: 0;
+}
+
+body[data-theme="atelier"] .header-search input[type="search"] {
+  width: clamp(7rem, 12vw, 11rem);
+  min-width: 0;
+  padding: .35rem .1rem;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: .82rem;
+}
+
+body[data-theme="atelier"] .header-search input[type="search"]:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+body[data-theme="atelier"] .header-search button {
+  padding: .35rem .1rem;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+body[data-theme="atelier"] .header-search button:hover { border-bottom-color: var(--accent); }
+
+.header--compact .header-inner {
+  padding-top: 1.15rem;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+}
+.header--compact .brand-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .7rem; }
+.header--compact .brand-title { font-size: clamp(1.35rem, 1.15rem + .7vw, 1.95rem); }
+.header--compact .brand-subtitle { font-size: .82rem; }
+.header--compact .header-actions { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+
+/* With the name of the theme in front: without it the two rules lost against the
+   basic header rules above, and the centred header stood like the split one (FT-34). */
+body[data-theme="atelier"] .header--centered .header-inner { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+.header--centered .brand { justify-content: center; }
+.header--centered .brand-text { justify-items: center; }
+body[data-theme="atelier"] .header--centered .header-actions { grid-column: 1; grid-row: 2; align-self: auto; justify-items: center; }
+.header--centered .nav,
+.header--centered .header-search { justify-content: center; }
+body[data-theme="atelier"] .header--centered .header-search { justify-self: center; justify-content: center; }
+
+/* Minimal: nur der Name. Stärker als die Anzeige des Bereichs weiter oben, sonst bliebe er sichtbar (PK-3). */
+.header--minimal .brand-subtitle,
+body[data-theme="atelier"] .header--minimal .header-actions { display: none; }
+.header--minimal .header-inner { grid-template-columns: minmax(0, 1fr); }
+
+/* Breite Bildfläche mit zurückgenommener Randspalte. */
+body[data-theme="atelier"] .main {
+  padding-block: clamp(3rem, 6.5vw, 6.5rem) clamp(5rem, 9vw, 9rem);
+}
+
+.primary-content {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.layout.has-sidebar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 15rem);
+  gap: clamp(2.8rem, 6vw, 6rem);
+  align-items: start;
+}
+
+.layout.has-sidebar.sidebar-left {
+  grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+}
+.layout.has-sidebar.sidebar-left .primary-content { grid-column: 2; }
+.layout.has-sidebar.sidebar-left .site-sidebar { grid-column: 1; grid-row: 1; }
+
+/* Intro: breit und räumlich, aber ohne künstliche Hero-Grafik. */
+body[data-theme="atelier"] .hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(1rem, 3vw, 2.4rem);
+  margin: 0 0 clamp(3.8rem, 8vw, 7rem);
+  padding: 0 0 clamp(2rem, 4vw, 3.2rem) !important;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 76%, transparent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body[data-theme="atelier"] .hero h1 {
+  max-width: 24ch;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  font-family: var(--atelier-display);
+  font-size: clamp(2.6rem, 9.2cqw, 8.2rem);
+  font-weight: 800;
+  line-height: calc(1.2em + 3px);
+  letter-spacing: -.078em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+body[data-theme="atelier"] .hero p,
+.last-updated {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: clamp(1.05rem, .98rem + .35vw, 1.28rem);
+  line-height: 1.55;
+}
+
+body[data-theme="atelier"] .hero--small {
+  margin-bottom: clamp(2.8rem, 6vw, 4.8rem);
+  padding-bottom: clamp(1.5rem, 3vw, 2.4rem) !important;
+}
+body[data-theme="atelier"] .hero--small h1 {
+  max-width: 30ch;
+  font-size: clamp(2.45rem, 6.5cqw, 5rem);
+  line-height: calc(1.2em + 3px);
+}
+body[data-theme="atelier"] .hero--small p { max-width: 48ch; }
+
+@container (min-width: 48rem) {
+  body[data-theme="atelier"] .hero:not(.hero--small) {
+    grid-template-columns: minmax(0, 1.65fr) minmax(15rem, .62fr);
+    align-items: end;
+  }
+  body[data-theme="atelier"] .hero:not(.hero--small) p { justify-self: end; padding-bottom: .35rem; }
+}
+
+.section-block { min-width: 0; }
+.section-block > h2 {
+  margin: 0 0 1.2rem;
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 820;
+  line-height: calc(1.2em + 3px);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+/*
+ * Bebilderte Beiträge wechseln ihre Leserichtung. Die Bilder selbst bilden die
+ * visuellen Einheiten; es gibt keine umschließenden Kartenflächen.
+ */
+.entry-list {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+body[data-theme="atelier"] .entry {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .45rem;
+  margin: 0;
+  padding: clamp(2rem, 5vw, 4.4rem) 0 !important;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body[data-theme="atelier"] .entry:first-child { border-top: 0; padding-top: 1rem !important; }
+
+body[data-theme="atelier"] .entry.entry--has-image {
+  grid-template-columns: minmax(0, 1.05fr) minmax(16rem, 1fr);
+  grid-template-rows: auto auto auto 1fr;
+  column-gap: clamp(1.5rem, 3.5vw, 3.4rem);
+  align-items: start;
+}
+
+/* Beside an image the title has half the width: it keeps the display face
+   but steps down in size, so it does not stack into five lines. Below 820 px
+   the image moves above the text and the title keeps its usual size. */
+@media (min-width: 821px) {
+  body[data-theme="atelier"] .entry.entry--has-image h2 {
+    max-width: 24ch;
+    font-size: clamp(1.45rem, 1.15rem + 1vw, 2.2rem);
+    line-height: calc(1.2em + 3px);
+    letter-spacing: -.04em;
+  }
+}
+
+body[data-theme="atelier"] .entry.entry--has-image > .entry-image {
+  grid-column: 1;
+  grid-row: 1 / span 5;
+}
+body[data-theme="atelier"] .entry.entry--has-image > :not(.entry-image) { grid-column: 2; }
+
+body[data-theme="atelier"] .entry.entry--has-image.entry--even {
+  grid-template-columns: minmax(16rem, 1fr) minmax(0, 1.05fr);
+}
+body[data-theme="atelier"] .entry.entry--has-image.entry--even > .entry-image { grid-column: 2; }
+body[data-theme="atelier"] .entry.entry--has-image.entry--even > :not(.entry-image) { grid-column: 1; }
+
+body[data-theme="atelier"] .entry-image {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0 !important;
+  background: var(--panel-soft);
+  box-shadow: none;
+}
+
+body[data-theme="atelier"] .entry-image img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border: 0;
+  border-radius: 0;
+  transform: scale(1.001);
+  transition: transform .28s ease;
+}
+body[data-theme="atelier"] .entry-image:hover img { transform: scale(1.018); }
+
+body[data-theme="atelier"] .entry-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .28rem .65rem;
+  color: var(--muted);
+  font-size: .72rem;
+  line-height: 1.4;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+body[data-theme="atelier"] .entry-meta span + span::before { content: "· "; color: var(--accent); }
+
+body[data-theme="atelier"] .entry h2 {
+  max-width: 20ch;
+  margin: .1rem 0 0;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  font-family: var(--atelier-display);
+  font-size: clamp(1.45rem, 1.2rem + 3cqw, 3.25rem);
+  font-weight: 780;
+  line-height: calc(1.2em + 3px);
+  letter-spacing: -.055em;
+  text-wrap: balance;
+}
+
+body[data-theme="atelier"] .entry h2 a {
+  color: var(--text);
+  text-decoration-color: transparent;
+  text-decoration-thickness: .07em;
+  text-underline-offset: .13em;
+}
+body[data-theme="atelier"] .entry h2 a:hover,
+body[data-theme="atelier"] .entry h2 a:focus-visible { text-decoration-color: var(--accent); }
+
+body[data-theme="atelier"] .entry > p {
+  max-width: 42ch;
+  margin: .15rem 0 0;
+  color: var(--muted);
+  font-size: .96rem;
+  line-height: 1.6;
+}
+
+body[data-theme="atelier"] .tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .7rem;
+  margin-top: .35rem;
+}
+body[data-theme="atelier"] .tag {
+  display: inline-flex;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: .78rem;
+  text-decoration: none;
+}
+body[data-theme="atelier"] .tag:hover { color: var(--accent); }
+body[data-theme="atelier"] .tag span { margin-left: .2rem; font-size: .88em; }
+
+.entry-list--compact .entry {
+  grid-template-columns: minmax(7rem, 10rem) minmax(0, 1fr) !important;
+  gap: .45rem 1.4rem;
+  padding-block: 1.1rem !important;
+}
+.entry-list--compact .entry > .entry-image { display: none; }
+.entry-list--compact .entry > .entry-meta { grid-column: 1 !important; }
+.entry-list--compact .entry > h2 { grid-column: 2 !important; max-width: 28ch; font-size: clamp(1.3rem, 1.15rem + .55vw, 1.75rem); }
+.entry-list--compact .entry > p,
+.entry-list--compact .entry > .tags { display: none; }
+
+/* Magazinansicht: ein echter Medienindex, offen und ohne Kartenhintergründe. */
+.entry-list--magazine {
+  display: grid;
+  /* Two columns - never more - where each gets 17rem, else one: beside a sidebar, in a narrow page or in the archive two columns left a headline 107 to 190 px (FT-40). */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(17rem, 40%)), 1fr));
+  gap: clamp(2.3rem, 5vw, 4.5rem) clamp(1.5rem, 3.5vw, 3.2rem);
+}
+body[data-theme="atelier"] .entry-list--magazine .entry {
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+  padding: 0 !important;
+  border: 0;
+}
+body[data-theme="atelier"] .entry-list--magazine .entry > * { grid-column: auto !important; }
+body[data-theme="atelier"] .entry-list--magazine .entry-image { order: -2; margin-bottom: .55rem; }
+body[data-theme="atelier"] .entry-list--magazine .entry h2 { max-width: 19ch; font-size: clamp(1.55rem, 1.3rem + .9vw, 2.35rem); }
+body[data-theme="atelier"] .entry-list--magazine .entry--featured {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(15rem, .65fr);
+  grid-template-rows: auto auto auto 1fr;
+  column-gap: clamp(1.8rem, 4vw, 4rem);
+  align-items: end;
+  padding-bottom: clamp(2.2rem, 5vw, 4rem) !important;
+  border-bottom: 1px solid var(--line);
+}
+body[data-theme="atelier"] .entry-list--magazine .entry--featured > .entry-image {
+  grid-column: 1;
+  grid-row: 1 / span 5;
+  margin: 0;
+}
+body[data-theme="atelier"] .entry-list--magazine .entry--featured > :not(.entry-image) { grid-column: 2 !important; }
+/* The size follows the content column, not the window: beside the picture the text column is narrow (FT-38). */
+body[data-theme="atelier"] .entry-list--magazine .entry--featured h2 { max-width: 14ch; font-size: clamp(2.2rem, 4.2cqw, 4.5rem); }
+body[data-theme="atelier"] .entry-list--magazine .entry--featured:not(.entry--has-image) { display: flex; align-items: stretch; }
+
+/* Artikel: breite Bildbühne, konzentrierte Textspalte darunter. */
+body[data-theme="atelier"] .article,
+body[data-theme="atelier"] .page-article {
+  width: 100%;
+  max-width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body[data-theme="atelier"] .article > *,
+body[data-theme="atelier"] .page-article > * {
+  width: min(100%, 46rem);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+body[data-theme="atelier"] .article > .entry-meta,
+body[data-theme="atelier"] .article > h1,
+body[data-theme="atelier"] .article > .summary,
+body[data-theme="atelier"] .article > .tags,
+body[data-theme="atelier"] .article > hr,
+body[data-theme="atelier"] .page-article > .entry-meta,
+body[data-theme="atelier"] .page-article > h1,
+body[data-theme="atelier"] .page-article > .summary,
+body[data-theme="atelier"] .page-article > hr {
+  width: min(100%, 58rem);
+}
+
+body[data-theme="atelier"] .article > .featured-image {
+  width: 100%;
+  margin: clamp(1.4rem, 3vw, 2.5rem) 0 clamp(2.4rem, 5vw, 4.2rem);
+}
+body[data-theme="atelier"] .featured-image img {
+  display: block;
+  width: 100%;
+  max-height: min(72vh, 760px);
+  object-fit: cover;
+  border: 0;
+  border-radius: 0 !important;
+  background: var(--panel-soft);
+}
+
+body[data-theme="atelier"] .article .entry-meta,
+body[data-theme="atelier"] .page-article .entry-meta {
+  color: var(--muted);
+  font-size: .74rem;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+
+body[data-theme="atelier"] .article h1,
+body[data-theme="atelier"] .page-article h1 {
+  margin-top: .35rem;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  font-family: var(--atelier-display);
+  font-size: calc(clamp(2.6rem, 13.5cqw, 7rem) * var(--article-title-scale, 1));
+  font-weight: 800;
+  line-height: calc(1.2em + 3px);
+  letter-spacing: -.075em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+body[data-theme="atelier"] .article .summary,
+body[data-theme="atelier"] .page-article .summary {
+  max-width: 48ch;
+  color: var(--muted);
+  font-size: clamp(1.08rem, 1rem + .35vw, 1.3rem);
+  line-height: 1.55;
+}
+
+body[data-theme="atelier"] .article hr,
+body[data-theme="atelier"] .page-article hr {
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
+  margin-top: clamp(1.7rem, 4vw, 3rem);
+  margin-bottom: clamp(2.2rem, 5vw, 4rem);
+}
+
+body[data-theme="atelier"] .article h2,
+body[data-theme="atelier"] .article h3,
+body[data-theme="atelier"] .page-article h2,
+body[data-theme="atelier"] .page-article h3 {
+  font-family: var(--atelier-display);
+  line-height: calc(1.2em + 3px);
+  letter-spacing: -.04em;
+  text-wrap: balance;
+}
+body[data-theme="atelier"] .article h2,
+body[data-theme="atelier"] .page-article h2 { margin-top: 2.6rem; font-size: clamp(1.7rem, 1.45rem + .8vw, 2.35rem); }
+
+body[data-theme="atelier"] .article img,
+body[data-theme="atelier"] .page-article img {
+  max-width: 100%;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+.image-block { margin-top: 1.8rem; margin-bottom: 1.8rem; }
+.image-block img { display: block; }
+.image-block.image--large,
+.image-block.image--full {
+  width: min(100%, 64rem) !important;
+  max-width: 64rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+.image--original img { width: auto; }
+.image--small { max-width: 320px; }
+.image--medium { max-width: 640px; }
+.image--large { max-width: min(960px, 100%); }
+.image--full { max-width: 100%; }
+figcaption { margin-top: .5rem; color: var(--muted); font-size: .82rem; line-height: 1.45; }
+body[data-theme="atelier"] .article > .image-block.image-align-left:not(.image--large):not(.image--full),
+body[data-theme="atelier"] .page-article > .image-block.image-align-left:not(.image--large):not(.image--full) { margin-left: calc((100% - min(100%, 46rem)) / 2); margin-right: auto; }
+body[data-theme="atelier"] .article > .image-block.image-align-right:not(.image--large):not(.image--full),
+body[data-theme="atelier"] .page-article > .image-block.image-align-right:not(.image--large):not(.image--full) { margin-left: auto; margin-right: calc((100% - min(100%, 46rem)) / 2); }
+
+pre, code { font-family: var(--font-mono); }
+code { padding: .12rem .32rem; border-radius: .25rem; background: var(--code-bg); }
+pre { overflow: auto; padding: 1rem; border: 1px solid var(--line); border-radius: 0; background: var(--code-bg); }
+pre code { padding: 0; border: 0; background: none; }
+blockquote { margin-left: 0; padding: .15rem 0 .15rem 1rem; border-left: .2rem solid var(--accent); color: var(--muted); }
+
+/* Seitenleiste als Bildlegende/Randinformation, nicht als Kartensammlung. */
+body[data-theme="atelier"] .site-sidebar {
+  position: sticky;
+  top: 1.5rem;
+  color: var(--muted);
+  padding-top: .25rem;
+}
+body[data-theme="atelier"] .widget {
+  margin: 0;
+  padding: 0 0 1.6rem;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+body[data-theme="atelier"] .widget + .widget { padding-top: 1.5rem; }
+body[data-theme="atelier"] .widget h2 {
+  margin: 0 0 .7rem;
+  color: var(--text);
+  font-size: .7rem;
+  font-weight: 830;
+  line-height: calc(1.2em + 3px);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+body[data-theme="atelier"] .widget p { margin: 0; font-size: .88rem; }
+body[data-theme="atelier"] .widget ul { list-style: none; display: grid; gap: .55rem; margin: 0; padding: 0; }
+body[data-theme="atelier"] .widget a { color: var(--muted); text-decoration: none; }
+body[data-theme="atelier"] .widget a:hover { color: var(--accent); }
+body[data-theme="atelier"] .widget-menu { display: grid; gap: .5rem; }
+body[data-theme="atelier"] .tags--widget { gap: .35rem .65rem; }
+
+/* Archiv, Suche und Taxonomien bleiben offene Indizes. */
+.archive-month {
+  display: grid;
+  grid-template-columns: minmax(7rem, 10rem) minmax(0, 1fr);
+  gap: 1rem clamp(1.5rem, 4vw, 3.5rem);
+  padding-block: 1.6rem;
+  border-top: 1px solid var(--line);
+}
+.archive-month > h2 { margin: .1rem 0 0; color: var(--muted); font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; }
+.archive-month .entry-list { min-width: 0; }
+.archive-month .entry { padding-block: 1rem !important; }
+.term-index .entry { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; padding-block: 1.25rem !important; }
+.term-index .entry h2 { max-width: none; font-size: clamp(1.45rem, 1.25rem + .7vw, 2rem); }
+.term-index .entry p { text-align: right; }
+.search-form { margin-bottom: 2rem; }
+.search-row { display: flex; flex-wrap: wrap; gap: .6rem; }
+.search-row input[type="search"] {
+  flex: 1 1 18rem;
+  min-width: 0;
+  padding: .65rem .15rem;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.search-row input[type="search"]:focus { outline: 2px solid var(--accent); outline-offset: 3px; }
+.search-row button {
+  padding: .65rem .2rem;
+  border: 0;
+  border-bottom: 1px solid var(--accent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.search-label,
+.search-status { color: var(--muted); }
+
+.pagination { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: 2rem; }
+.pagination a,
+.pagination span {
+  padding: .4rem .65rem;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  text-decoration: none;
+}
+.pagination span { border-bottom-color: var(--accent); color: var(--text); }
+
+.site-footer {
+  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  background: transparent;
+  color: var(--muted);
+}
+.footer-inner { display: flex; flex-wrap: wrap; gap: 1rem; padding-block: 1.5rem; font-size: .82rem; }
+.footer--split .footer-inner { justify-content: space-between; }
+.footer--left .footer-inner { justify-content: flex-start; }
+.footer--center .footer-inner { justify-content: center; text-align: center; }
+.footer--right .footer-inner { justify-content: flex-end; text-align: right; }
+.footer-menu { display: flex; flex-wrap: wrap; gap: .85rem; }
+.footer-menu a { color: var(--muted); text-decoration: none; }
+.footer-menu a:hover { color: var(--accent); }
+
+.image-zoom-link { display: inline-block; cursor: zoom-in; }
+.image-zoom-link img { display: block; }
+
+/* Theme-eigene Regeln schlagen die generischen Akzent-Rahmen aus settings.css. */
+body[data-theme="atelier"] .entry h2,
+body[data-theme="atelier"] .article h1,
+body[data-theme="atelier"] .page-article h1 {
+  border-inline-start: 0;
+  padding-inline-start: 0;
+}
+
+.nav a,
+.footer-menu a,
+.widget h2,
+.widget p,
+.widget a {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.primary-content,
+.article :where(h1, h2, h3, h4, h5, h6, p, li, blockquote, figcaption, a),
+.entry :where(h2, h3, p, li, a) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+@media (max-width: 1080px) {
+  .layout.has-sidebar,
+  .layout.has-sidebar.sidebar-left { display: block; }
+  body[data-theme="atelier"] .site-sidebar { position: static; margin-top: 4rem; }
+  .layout.has-sidebar.sidebar-mobile-hide .site-sidebar { display: none; }
+}
+
+@media (max-width: 820px) {
+  body[data-theme="atelier"] .header-inner,
+  .header--compact .header-inner {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-items: start;
+  }
+  body[data-theme="atelier"] .header-actions,
+  .header--compact .header-actions {
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
+    display: grid;
+    justify-items: start;
+  }
+  .nav { justify-content: flex-start; }
+  body[data-theme="atelier"] .header-search { justify-content: flex-start; width: min(100%, 22rem); }
+  body[data-theme="atelier"] .header-search input[type="search"] { flex: 1 1 auto; width: auto; }
+
+  body[data-theme="atelier"] .entry.entry--has-image,
+  body[data-theme="atelier"] .entry.entry--has-image.entry--even,
+  body[data-theme="atelier"] .entry-list--magazine .entry--featured {
+    display: flex;
+    flex-direction: column;
+    gap: .45rem;
+  }
+  body[data-theme="atelier"] .entry.entry--has-image > .entry-image,
+  body[data-theme="atelier"] .entry.entry--has-image.entry--even > .entry-image,
+  body[data-theme="atelier"] .entry-list--magazine .entry--featured > .entry-image {
+    order: -2;
+    width: 100%;
+    margin: 0 0 .65rem;
+  }
+  body[data-theme="atelier"] .entry-list--magazine { grid-template-columns: 1fr; }
+  body[data-theme="atelier"] .entry-list--magazine .entry--featured { grid-column: auto; padding-bottom: 2.5rem !important; }
+  body[data-theme="atelier"] .entry h2 { max-width: 22ch; }
+  .archive-month { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+  .term-index .entry { grid-template-columns: minmax(0, 1fr); }
+  .term-index .entry p { text-align: left; }
+}
+
+@media (max-width: 560px) {
+  .wrap,
+  .wrap--full { width: min(100% - 1.2rem, var(--page-width)); }
+  body[data-theme="atelier"] .main { padding-top: 2.35rem; }
+  body[data-theme="atelier"] .hero h1 { font-size: clamp(2.4rem, 13vw, 4.9rem); }
+  body[data-theme="atelier"] .article h1,
+  body[data-theme="atelier"] .page-article h1 { font-size: calc(clamp(2.3rem, 12vw, 4.6rem) * var(--article-title-scale, 1)); }
+  .entry-list--compact .entry { grid-template-columns: minmax(0, 1fr) !important; }
+  .entry-list--compact .entry > .entry-meta,
+  .entry-list--compact .entry > h2 { grid-column: 1 !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav a::after,
+  body[data-theme="atelier"] .entry-image img { transition: none; }
+  body[data-theme="atelier"] .entry-image:hover img { transform: none; }
+}
+
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 3px;
+}
+@media print {
+  .site-header,
+  .site-footer,
+  .site-sidebar,
+  .pagination,
+  .skip-link,
+  .search-bar,
+  .search-form,
+  .ws-lightbox { display: none !important; }
+
+  body { background: #fff; color: #000; }
+  .main { padding: 0; }
+  .article { max-width: none; }
+}
+
+/* Beside the menu the title column keeps the width of its longest word (FT-19). */
+@media (min-width: 821px) {
+  body[data-theme="atelier"] .site-header:not(.header--centered) .header-inner { grid-template-columns: minmax(min-content, 1fr) minmax(0, auto); }
+}
+
+/* In a narrow column the month of the archive stands above its entries, as on a phone (FT-20). */
+@container (max-width: 34rem) {
+  .archive-month { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+}
+
+/* A single very long word can be wider than the column; only such long words are hyphenated. */
+body[data-theme="atelier"] :is(.hero h1, .article h1, .entry h2) {
+  hyphens: auto;
+  hyphenate-limit-chars: 12 5 5;
+}
