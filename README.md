@@ -19,10 +19,6 @@ You'll find the latest version under [Releases](https://github.com/Joooooools/we
 - Python 3.12 or newer
 - a browser
 
-### About this repository
-
-This repository is only used to publish the releases of Werkstatt. The source code is included in every download.
-
 ### License
 
 Werkstatt is free software under the GNU Affero General Public License v3.0 with additional terms under section 7: copies and modified versions keep the copyright notice “© 2026 Jools” and name Werkstatt by Jools as their origin, and modified versions are marked as changed. The full text is in [LICENSE](LICENSE). Werkstatt comes without any warranty.
@@ -43,10 +39,6 @@ Die neueste Version findest du unter [Releases](https://github.com/Joooooools/we
 - einen Rechner mit Linux, Windows oder macOS
 - Python 3.12 oder neuer
 - einen Browser
-
-### Über dieses Repository
-
-Dieses Repository dient nur dazu, die Versionen von Werkstatt zu veröffentlichen. Der Quellcode ist in jedem Download enthalten.
 
 ### Lizenz
 
