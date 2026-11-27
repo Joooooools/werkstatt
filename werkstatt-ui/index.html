@@ -1,0 +1,1025 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Werkstatt</title>
+  <link rel="icon" href="/werkstatt/werkstatt-favicon.png" type="image/png">
+  <link rel="stylesheet" href="/werkstatt/werkstatt.css">
+  <script src="/werkstatt/i18n.js"></script>
+  <script src="/werkstatt/app.js" defer></script>
+</head>
+<body data-studio-mode="light">
+  <!-- The visible interface starts its headings at level 2 (the section titles).
+       Without a level 1 the document has no top-level heading at all, so screen
+       reader heading navigation starts one level in and reports a gap. The name
+       is already shown in the top bar, so this one is for assistive technology
+       only rather than duplicating it on screen. -->
+  <h1 class="sr-only">Werkstatt</h1>
+  <header class="topbar">
+    <div class="topbar-title">
+      <img class="app-logo" src="/werkstatt/werkstatt-app-icon.png" alt="" aria-hidden="true">
+      <div>
+        <strong>Werkstatt <span id="versionBadge" class="version-badge">1.0.0</span></strong>
+        <span id="stateText">local</span>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="buildBtn" type="button" title="Builds the website locally in public/. Nothing is uploaded.">Build website</button>
+      <button id="openSiteBtn" type="button" title="Builds the website and opens it locally in the browser. Nothing is uploaded.">Open website</button>
+      <button id="openFolderBtn" type="button" title="Builds the website and opens the public/ folder. Nothing is uploaded; upload its contents yourself.">Upload folder</button>
+      <button id="quitBtn" type="button" title="Quit Werkstatt">Quit</button>
+    </div>
+  </header>
+
+  <div id="stateWarning" class="state-warning" role="alert" hidden>
+    <strong>Project state problem — recovery mode</strong>
+    <p>Werkstatt could not fully read the core project files and is showing default values. Fix the reported files before saving or building so nothing is overwritten.</p>
+    <ul id="stateWarningList" data-i18n-skip></ul>
+  </div>
+  <main class="app-shell">
+    <aside class="sidebar" aria-label="Posts and settings">
+      <nav class="side-nav" aria-label="Werkstatt sections">
+        <div class="nav-group">
+          <h2>Content</h2>
+          <button id="postsTab" class="active" type="button"><span>Posts</span></button>
+          <button id="pagesTab" type="button"><span>Pages</span></button>
+          <button id="mediaTab" type="button"><span>Media</span></button>
+        </div>
+        <div class="nav-group">
+          <h2>Website</h2>
+          <button id="designTab" type="button"><span>Design</span></button>
+          <button id="structureTab" type="button"><span>Structure</span></button>
+          <button id="menuTab" type="button"><span>Menus</span></button>
+          <button id="widgetsTab" type="button"><span>Widgets</span></button>
+          <button id="tagsTab" type="button"><span>Categories &amp; tags</span></button>
+        </div>
+        <div class="nav-group">
+          <h2>Werkstatt</h2>
+          <button id="safetyTab" type="button"><span>Safety</span></button>
+          <button id="importTab" type="button"><span>Import &amp; migration</span></button>
+          <button id="trashTab" type="button"><span>Trash</span></button>
+          <button id="resetTab" type="button"><span>Reset</span></button>
+          <button id="helpTab" type="button"><span>Help</span></button>
+          <button id="aboutTab" type="button"><span>About</span></button>
+        </div>
+      </nav>
+
+      <section id="postsPanel" class="side-panel active">
+        <input id="postSearch" class="search" type="search" placeholder="Filter posts" aria-label="Filter posts">
+        <div id="postList" class="post-list"></div>
+      </section>
+
+      <section id="pagesPanel" class="side-panel">
+        <p class="hint">Static pages for imprint, privacy policy, terms or about pages.</p>
+        <button id="newPageBtn" type="button" class="wide">New page</button>
+        <div id="pageList" class="post-list"></div>
+      </section>
+
+
+      <section id="structurePanel" class="side-panel">
+        
+        <h3>Post URLs</h3>
+        <p class="hint">These settings only affect the URLs of individual posts. Pages remain reachable under their own slug.</p>
+        <label>URL structure of individual posts
+          <select id="postUrlMode">
+            <option value="root">Simple: /my-post/</option>
+            <option value="section">With a custom prefix: /blog/my-post/</option>
+            <option value="category">With category: /category/my-post/</option>
+            <option value="date">With date: /2026/07/my-post/</option>
+          </select>
+        </label>
+        <label>Post prefix <input id="postSectionSlug" type="text" placeholder="blog"><small class="field-help">Only used when “With a custom prefix” is selected above. With “Simple”, posts stay directly under /my-post/.</small></label>
+        <label>Title of the post index <input id="postSectionTitle" type="text" placeholder="Blog"><small class="field-help">Only for an optional post index, e.g. /blog/.</small></label>
+        <label>Description of the post index <textarea id="postSectionDescription" rows="2"></textarea></label>
+        <label class="checkline"><input id="postIndexEnabled" type="checkbox"> Generate an additional post index</label>
+
+        <h3>Category index pages</h3>
+        <p class="hint">These pages collect posts of a category, e.g. /categories/linux/. This is independent of whether the category appears in the post URL.</p>
+        <label class="checkline"><input id="categoryEnabled" type="checkbox"> Generate category index pages</label>
+        <label>URL folder for categories <input id="categorySlug" type="text" placeholder="categories"></label>
+        <label>Fallback category <input id="categoryFallback" type="text" placeholder="general"><small class="field-help">Only needed when post URLs use “With category” and a post has no category.</small></label>
+        <label>Search engines on category pages
+          <select data-site-key="category_robots"><option value="">Like the website</option><option value="index,follow">Show in search engines, follow links</option><option value="noindex,follow">Do not show in search engines, follow links</option><option value="index,nofollow">Show in search engines, do not follow links</option><option value="noindex,nofollow">Do not show in search engines, do not follow links</option></select>
+          <small class="field-help">Also applies to the overview and the following pages. Pages that may not be shown stay out of the sitemap. Posts keep their own setting.</small>
+        </label>
+
+        <h3>Tag index pages</h3>
+        <p class="hint">These pages collect posts with a tag, e.g. /tags/backup/. Tags do not change the URL of individual posts.</p>
+        <label class="checkline"><input id="tagsEnabled" type="checkbox"> Generate tag index pages</label>
+        <label>URL folder for tags <input id="tagsSlug" type="text" placeholder="tags"></label>
+        <label>Search engines on tag pages
+          <select data-site-key="tag_robots"><option value="">Like the website</option><option value="index,follow">Show in search engines, follow links</option><option value="noindex,follow">Do not show in search engines, follow links</option><option value="index,nofollow">Show in search engines, do not follow links</option><option value="noindex,nofollow">Do not show in search engines, do not follow links</option></select>
+          <small class="field-help">Also applies to the overview and the following pages. Pages that may not be shown stay out of the sitemap. Posts keep their own setting.</small>
+        </label>
+
+        <h3>Texts of the list pages</h3>
+        <p class="hint">Leave a field empty for the standard text in the language of the website. {name} stands for the name of the category or tag, {n} for the number of posts.</p>
+        <label>Title of the category overview <input data-site-key="label_categories" type="text" placeholder="Categories"></label>
+        <label>Heading of a category page <input data-site-key="label_category" type="text" placeholder="Category: {name}"></label>
+        <label>Title of the tag overview <input data-site-key="label_tags" type="text" placeholder="Tags"></label>
+        <label>Browser title of a tag page <input data-site-key="label_tag" type="text" placeholder="Tag: {name}"><small class="field-help">The heading of a tag page is the tag with its prefix.</small></label>
+        <label>Prefix of tags <input data-site-key="tag_prefix" type="text" maxlength="20"><small class="field-help">Stands before every tag on the website, “#” unless changed. Empty: no prefix.</small></label>
+        <label>Number of posts, one <input data-site-key="label_count_one" type="text" placeholder="1 post"></label>
+        <label>Number of posts, several <input data-site-key="label_count" type="text" placeholder="{n} posts"></label>
+
+        <h3>Archive & feed</h3>
+        <label class="checkline"><input id="archiveEnabled" type="checkbox"> Generate archive page</label>
+        <label>Archive folder <input id="archiveSlug" type="text" placeholder="archive"></label>
+
+        <h3>Search</h3>
+        <p class="hint">Generates a search page (e.g. /search/) with a search index at build time and automatically shows a search field in the header of every page. The search runs entirely in the visitor’s browser – no external services, scripts or servers. Visitors need JavaScript for the result list; the script path stays local (assets/suche.js).</p>
+        <label class="checkline"><input id="searchEnabled" type="checkbox"> Generate search page</label>
+        <label>URL folder for the search <input id="searchSlug" type="text" placeholder="search"></label>
+        <label>Search field in the header
+          <select id="searchHeaderPosition"><option value="header">In the header, right side</option><option value="below">As a bar below the header</option><option value="none">Do not show a search field</option></select>
+          <small class="field-help">Sets whether the public website shows a search field in the header in addition to the search page.</small>
+        </label>
+        <label>Note for visitors without JavaScript <textarea data-site-key="search_noscript_text" rows="2" maxlength="500"></textarea><small class="field-help">Empty: an automatic note that names the archive, tags and categories as far as they are switched on, with their names on the website.</small></label>
+        <label>Text under search results <select data-site-key="search_hit_text"><option value="excerpt">Passage with the search word</option><option value="summary">Summary of the post</option></select><small class="field-help">Summary: as in the post lists, the own summary or the first words of the text.</small></label>
+        <label class="checkline"><input data-site-key="search_highlight" type="checkbox"> Highlight the search words in the results</label>
+
+        <h3>Media on the website</h3>
+        <label class="checkline"><input data-site-key="publish_used_media_only" type="checkbox"> Publish only media the website uses</label>
+        <p class="hint">On (the default, for privacy): only what a published page, the design or a menu names goes onto the website; images of drafts and scheduled posts stay private, the others stay in the project and its backups, and the check names them. Off: every image and download of the media library goes onto the website, also those only drafts use.</p>
+
+        <h3>Structure preview</h3>
+        <div id="structurePreview" class="structure-preview"></div>
+        <button id="saveStructureBtn" class="primary wide" type="button">Save structure</button>
+      </section>
+
+      <section id="designPanel" class="side-panel">
+        <p class="hint">Here you adjust the published website and the local interface. The sub-items on the left organize the settings.</p>
+
+        <h3>Interface</h3>
+        <label>Interface language
+          <select id="studioLanguage"><option value="en">English</option><option value="de">German</option></select>
+        </label>
+        <label>Interface theme
+          <select id="studioMode"><option value="dark">Dark</option><option value="light">Light</option><option value="auto">System</option></select>
+        </label>
+        <label>Zen writing width
+          <select id="zenWidth"><option value="narrow">Narrow</option><option value="normal">Normal</option><option value="wide">Wide</option><option value="full">Almost full width</option></select>
+          <small class="field-help">Only applies to Zen mode, not to the published website.</small>
+        </label>
+        <label>Zen font size
+          <select id="zenFontSize"><option value="normal">Normal</option><option value="large">Large</option><option value="xl">Very large</option></select>
+        </label>
+        <h3>Website</h3>
+        <label>Site title <input id="siteTitle" type="text"></label>
+        <label>Tagline <input id="siteSubtitle" type="text"></label>
+        <label class="checkline"><input id="showSubtitle" type="checkbox"> Show tagline in the header</label>
+        <label>Author <input id="siteAuthor" type="text"></label>
+        <label>Base URL <input id="siteBaseUrl" type="url" placeholder="https://your-domain.example"></label>
+        <label>Website language
+          <select id="siteLanguage"><option value="de">German</option><option value="en">English</option></select>
+          <small class="field-help">Language of the built, published website (navigation, archive, search, 404 etc.). Independent of the Werkstatt interface language.</small>
+        </label>
+
+        <h3>Website identity</h3>
+        <label>Website favicon
+          <div class="input-with-button"><input id="siteFavicon" type="text" placeholder="/images/favicon.png"><button id="siteFaviconBtn" type="button">Choose image</button></div>
+          <small class="field-help">Optional. This icon appears in the browser tab of the published website; without an icon of your own the website shows the Werkstatt icon. Square works best.</small>
+        </label>
+        <label>Header logo
+          <div class="input-with-button"><input id="siteLogo" type="text" placeholder="/images/logo.png"><button id="siteLogoBtn" type="button">Choose image</button></div>
+          <small class="field-help">Optional. This is the logo of your published website, independent of the Werkstatt logo.</small>
+        </label>
+        <label>Header display
+          <select id="headerBranding">
+            <option value="title">title only</option>
+            <option value="title_slogan">title + tagline</option>
+            <option value="logo_title">logo + title</option>
+            <option value="logo_title_slogan">logo + title + tagline</option>
+            <option value="logo_only">logo only</option>
+          </select>
+        </label>
+
+        <h3>Home page</h3>
+        <label>The home page shows <select data-site-key="home_content"><option value="posts">The newest posts</option><option value="categories">An overview of the categories</option><option value="page">One of the pages</option></select><small class="field-help">The overview of the categories needs the category index pages (Structure). With a page, its title and text take the place of the intro section.</small></label>
+        <label>Page shown on the home page <select id="homePageSelect" data-site-key="home_page"></select><small class="field-help">Only a published page appears; otherwise the home page shows the newest posts. The page keeps its own address, which then points search engines to the home page.</small></label>
+        <label class="checkline"><input id="introEnabled" type="checkbox"> Show intro section on the home page</label>
+        <label>Home page title <input id="introTitle" type="text"></label>
+        <label>Home page text <textarea id="introText" rows="3"></textarea></label>
+
+        <h3>SEO & preview</h3>
+        <label>Website name in titles <select data-site-key="title_site_name"><option value="always">Everywhere</option><option value="browser">In the browser title only, not in link previews</option><option value="never">Nowhere</option></select><small class="field-help">The name of the website after the title of a page, as in “Post · Website”. The start page keeps its title.</small></label>
+        <label class="checkline"><input data-site-key="seo_title_as_is" type="checkbox"> Take an own SEO title as written</label>
+        <label>SEO title of the home page <input data-site-key="home_seo_title" type="text" maxlength="300"><small class="field-help">Empty: the name of the website. It stands as written, without the website name after it; the further pages of the home page add their page number. If the home page shows a page with an SEO title of its own, that title counts.</small></label>
+        <label>Title in link previews and structured data <select data-site-key="preview_title"><option value="seo">SEO title if there is one</option><option value="title">Title of the post or page</option></select></label>
+        <label>Separator <input data-site-key="title_separator" type="text" maxlength="5"><small class="field-help">Between title and website name, e.g. · or | or –.</small></label>
+        <label>Website meta description
+          <textarea id="metaDescription" rows="3" maxlength="300"></textarea>
+          <small id="metaDescriptionCount" class="field-help">Recommended: about 120–156 characters. Used as a fallback for search snippets and social previews.</small>
+        </label>
+        <label>Default social image
+          <div class="input-with-button"><input id="socialImage" type="text" placeholder="/images/preview.png"><button id="socialImageBtn" type="button">Choose image</button></div>
+          <small class="field-help">Optional. Recommended landscape format: about 1200×630 px.</small>
+        </label>
+        <label>Alt text of the default social image
+          <input id="socialImageAlt" type="text" maxlength="500">
+          <small class="field-help">Describes the image for people who cannot see it. Social networks show it with the preview.</small>
+        </label>
+        <fieldset class="robots-editor" data-robots-editor="site">
+          <legend>Search engine controls</legend>
+          <input id="indexRobots" type="hidden" value="index,follow">
+          <input id="indexGooglebotRobots" type="hidden" value="">
+          <input id="indexGooglebotNewsRobots" type="hidden" value="">
+          <input id="indexBingRobots" type="hidden" value="">
+          <div class="robots-grid">
+            <label>Indexing
+              <select data-robots-field="index"><option value="index">Allow</option><option value="noindex">Do not allow</option></select>
+            </label>
+            <label>Links on pages
+              <select data-robots-field="follow"><option value="follow">Allow following</option><option value="nofollow">Do not allow following</option></select>
+            </label>
+          </div>
+          <details class="robots-advanced">
+            <summary>Search preview &amp; expert options</summary>
+            <div class="robots-grid">
+              <label>Text snippet
+                <select data-robots-field="snippet-mode"><option value="default">Let the search engine decide</option><option value="none">Show no text snippet</option><option value="max">Maximum number of characters</option><option value="unlimited">No fixed limit</option></select>
+              </label>
+              <label data-robots-limit="snippet">Maximum characters
+                <input data-robots-field="max-snippet" type="number" min="0" max="2147483647" step="1" value="120">
+              </label>
+              <label>Image preview
+                <select data-robots-field="image-preview"><option value="default">Let the search engine decide</option><option value="none">None</option><option value="standard">Standard size</option><option value="large">Allow large</option></select>
+              </label>
+              <label>Video preview
+                <select data-robots-field="video-mode"><option value="default">Let the search engine decide</option><option value="none">No video preview</option><option value="max">Maximum seconds</option><option value="unlimited">No fixed limit</option></select>
+              </label>
+              <label data-robots-limit="video">Maximum seconds
+                <input data-robots-field="max-video" type="number" min="0" max="2147483647" step="1" value="15">
+              </label>
+              <label>Expiration date in search results
+                <input data-robots-field="unavailable-after" type="text" maxlength="40" placeholder="YYYY-MM-DD or ISO date-time">
+              </label>
+              <label class="checkline"><input data-robots-field="image-index" type="checkbox" checked> Allow indexing images on the website</label>
+              <label class="checkline"><input data-robots-field="translate" type="checkbox" checked> Allow translated search results</label>
+              <label class="checkline"><input data-robots-field="indexifembedded" type="checkbox"> Google: allow indexing when embedded despite noindex</label>
+              <label>Googlebot directives
+                <input data-robots-field="googlebot" type="text" maxlength="500" placeholder="optional, e.g. nosnippet,notranslate">
+                <small class="field-help">Optional validated expert value for Googlebot only. Empty = use the general directives.</small>
+              </label>
+              <label>Googlebot News directives
+                <input data-robots-field="googlebot-news" type="text" maxlength="500" placeholder="optional, e.g. noindex">
+                <small class="field-help">Optional validated expert value for Google News only. Empty = use the general directives.</small>
+              </label>
+              <fieldset class="robots-bing-options">
+                <legend>Bing-specific directives</legend>
+                <label class="checkline"><input data-robots-field="bing-noarchive" type="checkbox"> noarchive</label>
+                <label class="checkline"><input data-robots-field="bing-nocache" type="checkbox"> nocache</label>
+                <small class="field-help">Both directives may be selected separately or together. Google ignores them.</small>
+              </fieldset>
+            </div>
+          </details>
+          <div class="robots-preview" aria-live="polite"><strong>Generated meta tags</strong><code data-robots-preview></code></div>
+          <p class="field-help">noindex still lets crawlers fetch the page so they can read the directive. It is not access protection.</p>
+        </fieldset>
+        <label>Own robots.txt
+          <textarea id="robotsTxt" data-site-key="robots_txt" rows="6" maxlength="20000" spellcheck="false" placeholder="User-agent: *&#10;Allow: /"></textarea>
+          <small class="field-help">Empty: Werkstatt writes “User-agent: *”, “Allow: /” and the sitemap. An own text takes its place; without a Sitemap line, Werkstatt adds it.</small>
+        </label>
+        <label class="checkline"><input id="rssEnabled" type="checkbox"> Generate RSS feed</label>
+        <label>RSS feed content <select data-site-key="feed_content"><option value="summary">Summary</option><option value="full">Whole post</option></select><small class="field-help">Whole post: the feed carries the complete text with links and images, as on the website; the summary stays as its description. Complete addresses need the base URL under Design → Website.</small></label>
+        <label>Posts in the RSS feed <input data-site-key="feed_count" type="number" min="1" max="100" step="1" inputmode="numeric"><small class="field-help">The newest posts, 1 to 100.</small></label>
+
+        <h3>Website theme</h3>
+        <label>Base design <select id="siteTheme"></select><small class="field-help">Sets the base style of the published website: typography, layout and default colors including light/dark variants. All designs stay local and load no external resources.</small></label>
+        <p class="field-help">You can add your own themes as folders with <code>theme.css</code> and an optional <code>theme.json</code> under <code>themes-local/</code> . After restarting, they appear here and are included in backups and project exports.</p>
+        <div id="themeProblems" class="field-help theme-problems" role="status" hidden></div>
+        <div id="themePreviewCards" class="theme-preview-cards" aria-label="Theme preview"></div>
+
+        <h3>Design preview</h3>
+        <div id="designLivePreview" class="design-live-preview"></div>
+        <p class="field-help">This preview uses sample content and is rendered locally with the same template, theme CSS and settings CSS as the built website. The theme cards above are compact miniatures only.</p>
+        <button id="designOpenPreviewBtn" type="button" class="wide">Open public preview</button>
+
+        <h3>Colors &amp; appearance</h3>
+        <p class="hint">The theme provides its own coordinated color palette. You can deliberately enable a custom accent or full palette; the design preview and built website then use the same values.</p>
+        <label class="checkline"><input id="customAccent" type="checkbox"> Use a custom accent color</label>
+        <label>Accent color <input id="siteAccent" type="color"><small class="field-help">Without a custom accent, each theme uses its characteristic contrast-checked accent.</small></label>
+        <label class="checkline"><input id="titleMark" type="checkbox"> Show accent line under the site title</label>
+        <label class="checkline"><input id="customPalette" type="checkbox"> Use custom website colors</label>
+        <div class="design-color-grid">
+          <label>Background <input id="backgroundColor" type="color"></label>
+          <label>Content surfaces <input id="panelColor" type="color"></label>
+          <label>Text color <input id="textColor" type="color"></label>
+          <label>Line color <input id="lineColor" type="color"></label>
+          <label>Code background <input id="codeBackgroundColor" type="color"></label>
+        </div>
+        <p class="field-help">Custom colors only override local CSS variables of the published website. No external assets are loaded.</p>
+        <label>Width <select id="siteWidth"><option value="schmal">Narrow</option><option value="normal">Normal</option><option value="breit">Wide</option><option value="sehr_breit">Extra wide</option><option value="voll">Almost full browser width</option></select><small class="field-help">Sets the maximum width of the published website. “Almost full browser width” uses nearly all available space.</small></label>
+        <label>Website color mode <select id="siteColorMode"><option value="auto">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+        <p id="alwaysDarkNote" class="field-help" hidden>This theme is always dark: the website color mode and the switch for visitors have no effect with it.</p>
+        <label class="checkline"><input data-site-key="color_toggle_enabled" type="checkbox"> Light/dark switch for visitors</label>
+        <p class="field-help">A button in the header of the website. The choice of a visitor is kept in their browser. It does not appear with own colors or with a theme that is always dark.</p>
+        <label>Home page layout <select id="siteLayout"><option value="list">List</option><option value="compact">Compact list</option><option value="magazine">Magazine style</option></select></label>
+        <label>Layout of the other post lists <select id="siteListLayout"><option value="same">Like the home page</option><option value="list">List</option><option value="compact">Compact list</option><option value="magazine">Magazine style</option></select><small class="field-help">Category, tag, archive and post index pages. “Compact list” shows titles and dates without short texts and tags.</small></label>
+        <label>Title width <select data-site-key="title_width"><option value="theme">As in the theme</option><option value="full">Full width</option></select><small class="field-help">Every theme limits titles to a width of its own. “Full width” lets titles of posts, pages and lists run across the whole content area.</small></label>
+        <label>Post title size <select id="postTitleSize"><option value="dezent">Subtle</option><option value="normal">Normal</option><option value="gross">Large</option><option value="hero">Hero / very large</option></select></label>
+        <label>Typography
+          <select id="typographyStyle"><option value="system">System font</option><option value="classic">Classic readable</option><option value="serif">Serif</option><option value="mono">Monospace</option></select>
+          <small class="field-help">Uses only locally available system fonts, no external fonts.</small>
+        </label>
+        <label>Text spacing
+          <select id="contentDensity"><option value="compact">Compact</option><option value="normal">Normal</option><option value="airy">Airy</option></select>
+          <small class="field-help">Controls line height, paragraph spacing and content blocks of the public website.</small>
+        </label>
+        <label>Corners
+          <select id="cornerStyle"><option value="eckig">Square</option><option value="weich">Slightly rounded</option><option value="rund">Round</option></select>
+        </label>
+        <label>Shadows
+          <select id="shadowStyle"><option value="none">None</option><option value="soft">Soft</option><option value="strong">Strong</option></select>
+          <small class="field-help">Shadows are pure local CSS and load no external resources.</small>
+        </label>
+        <label>Cards and content blocks
+          <select id="blockStyle"><option value="none" selected>No visible cards</option><option value="line">Line-focused</option><option value="soft">Calm surfaces</option><option value="plain">Plain</option></select>
+        </label>
+        <p id="designContrastNote" class="field-help design-contrast-note"></p>
+        <label>Header layout <select id="headerStyle"><option value="split">Name left, menu right</option><option value="compact">Compact on one line</option><option value="centered">Centered</option><option value="minimal">Minimal</option></select><small class="field-help">Minimal shows the name without the tagline. What else stays depends on the theme: most hide only the menu, Journal, Atelier and Notebook show only the name.</small></label>
+        <label>Menu on narrow screens <select data-site-key="mobile_menu"><option value="open">Shown open</option><option value="button">Behind a menu button</option></select><small class="field-help">Phones and narrow windows up to 820 px: the menu, the search in the header and the light/dark switch open with the button. Without JavaScript the menu stays open.</small></label>
+        <label>Text of the menu button <input data-site-key="label_menu_button" type="text" maxlength="40" placeholder="Menu"><small class="field-help">Empty: the standard text in the language of the website.</small></label>
+        <label>Image zoom
+          <select id="imageLightbox"><option value="yes">Lightbox</option><option value="no">Open image file directly</option></select>
+          <small class="field-help">Default: lightbox. It opens enlarged images above the page and uses only local JavaScript.</small>
+        </label>
+
+        <h3>Public post details</h3>
+        <label class="checkline"><input id="showFeaturedImagePost" type="checkbox"> Show featured image in the post</label>
+        <label class="checkline"><input id="showFeaturedImageList" type="checkbox"> Show featured image in post lists</label>
+        <label class="checkline"><input id="showPostSummaryDetail" type="checkbox"> Show summary in the post below the heading</label>
+        <label class="checkline"><input id="fediverseShareEnabled" type="checkbox"> Show Fediverse sharing below posts</label>
+        <p class="field-help">Adds a local sharing box only below post detail pages. Pages and index views remain unchanged. No third-party scripts or tracking services are loaded.</p>
+        <label>Look of the sharing box <select id="fediverseShareStyle" data-site-key="fediverse_share_style"><option value="compact">Compact: one line with two buttons</option><option value="full">Detailed: field and link always open</option></select><small class="field-help">Compact: “Share in the Fediverse” opens the field for the instance, “Copy link” copies at once. Without JavaScript the compact box stays hidden, as nothing in it works then.</small></label>
+        <label>At the end of a post <select data-site-key="post_end"><option value="none">Nothing</option><option value="neighbours">Previous and next post</option><option value="related">More posts with the same tag or category</option><option value="both">Both</option></select><small class="field-help">More posts: those with more tags in common come first, then the newer ones. Drafts and scheduled posts never appear.</small></label>
+        <label>Number of more posts <input data-site-key="related_count" type="number" min="1" max="10" step="1" inputmode="numeric"></label>
+        <label>Text for the previous post <input data-site-key="label_previous_post" type="text" maxlength="80" placeholder="Previous post"></label>
+        <label>Text for the next post <input data-site-key="label_next_post" type="text" maxlength="80" placeholder="Next post"></label>
+        <label>Heading of more posts <input data-site-key="label_related_posts" type="text" maxlength="80" placeholder="More posts"><small class="field-help">Empty: the standard text in the language of the website.</small></label>
+        <label class="checkline"><input id="showDate" type="checkbox"> Show publication date</label>
+        <label class="checkline"><input id="showDateTime" type="checkbox"> Show time with the publication date</label>
+        <label class="checkline"><input id="showTags" type="checkbox"> Show tags</label>
+        <label class="checkline"><input id="showCategory" type="checkbox"> Show category</label>
+        <label class="checkline"><input id="showReadingTime" type="checkbox"> Show reading time</label>
+        <label class="checkline"><input id="showAuthorPublic" type="checkbox"> Show author</label>
+        <label class="checkline"><input id="showModifiedDate" type="checkbox"> Show modification date</label>
+        <label class="checkline"><input id="showModifiedTime" type="checkbox"> Show time with the modification date</label>
+        <label class="checkline"><input id="showStatus" type="checkbox"> Show status, e.g. “published”</label>
+        <label>Words per minute for reading time <input id="readingWpm" type="number" min="80" max="500" step="10"></label>
+
+        <h3>Public page details</h3>
+        <label class="checkline"><input id="showPageDate" type="checkbox"> Show publication date on pages</label>
+        <label class="checkline"><input id="showPageDateTime" type="checkbox"> Show time with the publication date on pages</label>
+        <label class="checkline"><input id="showPageModifiedDate" type="checkbox"> Show modification date on pages</label>
+        <label class="checkline"><input id="showPageSummaryDetail" type="checkbox"> Show summary on pages below the heading</label>
+        <label class="checkline"><input id="showPageModifiedTime" type="checkbox"> Show time with the modification date on pages</label>
+
+        <h3>Pagination</h3>
+        <label class="checkline"><input id="paginationEnabled" type="checkbox"> Enable pagination</label>
+        <label>Posts per page <input id="postsPerPage" type="number" min="1" max="99"></label>
+        <label>Address part of the following pages <input data-site-key="pagination_slug" type="text" maxlength="60" placeholder="seite"><small class="field-help">The word before the number in the address of a following page, e.g. …/page/2/. One word, without “/”; empty: seite, the word of a German website. A moved website can keep its old addresses this way.</small></label>
+
+        <h3>Sidebar</h3>
+        <label class="checkline"><input id="sidebarEnabled" type="checkbox"> Show sidebar</label>
+        <label>Position <select id="sidebarPosition"><option value="right">Right</option><option value="left">Left</option></select></label>
+        <label>Mobile <select id="sidebarMobile"><option value="below">Show below the content</option><option value="hide">Hide</option></select></label>
+
+        <h3>Footer & update note</h3>
+        <label class="checkline"><input data-site-key="copyright_enabled" type="checkbox"> Show the copyright line</label>
+        <label>Own copyright line <input data-site-key="copyright_text" type="text" maxlength="200" placeholder="© {year} {name}"><small class="field-help">Empty: © with the current year and the author, without an author the title of the website. {year} stands for the year of the build, {name} for the author or the title.</small></label>
+        <label>Footer text <input id="footerText" type="text"><small class="field-help">A link is written as in Markdown: [text](address).</small></label>
+        <label>Footer alignment <select id="footerAlign"><option value="split">Left/right</option><option value="left">Left</option><option value="center">Centered</option><option value="right">Right</option></select></label>
+        <label class="checkline"><input id="showLastUpdated" type="checkbox"> Show “last updated”</label>
+        <label class="checkline"><input id="backToTopEnabled" type="checkbox"> Show a back-to-top button after scrolling</label>
+        <label>Position of the update note <select id="lastUpdatedPosition"><option value="footer">Footer</option><option value="sidebar">Sidebar</option><option value="home">Home page</option></select></label>
+        <label>Text before date <input id="lastUpdatedText" type="text"></label>
+
+        <h3>Custom CSS</h3>
+        <p class="hint">These rules load after the theme and design settings. They apply only to the built website.</p>
+        <label>custom.css <textarea id="customCss" class="css-box" spellcheck="false" aria-describedby="customCssHelp"></textarea></label>
+        <details id="customCssHelp" class="custom-css-reference">
+          <summary>CSS classes and examples</summary>
+          <p>Werkstatt provides these stable customization hooks. Prefer classes over nested theme selectors.</p>
+          <div class="css-hook-grid">
+            <div><strong>Base layout</strong><code>:root</code><code>body</code><code>.wrap</code><code>.main</code><code>.primary-content</code></div>
+            <div><strong>Header &amp; navigation</strong><code>.site-header</code><code>.header-inner</code><code>.brand</code><code>.brand-title</code><code>.brand-subtitle</code><code>.nav</code><code>.header-search</code></div>
+            <div><strong>Content</strong><code>.hero</code><code>.entry-list</code><code>.entry</code><code>.entry-title</code><code>.entry-meta</code><code>.article</code><code>.summary</code><code>.pagination</code></div>
+            <div><strong>Sidebar &amp; footer</strong><code>.site-sidebar</code><code>.widget</code><code>.site-footer</code><code>.footer-inner</code></div>
+            <div><strong>Features</strong><code>.search-form</code><code>.search-results</code><code>.fedi-share</code><code>.back-to-top</code><code>.ws-lightbox</code></div>
+            <div><strong>Color mode</strong><code>html[data-color-mode="light"]</code><code>html[data-color-mode="dark"]</code><code>html[data-color-mode="auto"]</code></div>
+            <div><strong>Kind of page</strong><code>body[data-page="home"]</code><code>body[data-page="post"]</code><code>body[data-page="category"]</code><code>body[data-category="…"]</code><code>body[data-tag="…"]</code><code>body[data-slug="…"]</code></div>
+          </div>
+          <p>Important variables: <code>--bg</code>, <code>--panel</code>, <code>--text</code>, <code>--muted</code>, <code>--line</code>, <code>--accent</code>, <code>--page-width</code>, <code>--radius</code>.</p>
+          <p class="field-help">Example: links and post cards</p>
+          <pre data-i18n-skip><code>.article a { text-decoration-thickness: .14em; }
+.entry { border-left: .3rem solid var(--accent); }</code></pre>
+          <p class="field-help">Example: dark mode only</p>
+          <pre data-i18n-skip><code>html[data-color-mode="dark"] .site-header {
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}</code></pre>
+          <p class="field-help">For a self-contained, privacy-friendly website, you can keep fonts and other resources local. Werkstatt automatically checks for unsafe URL schemes when saving and building.</p>
+          <p class="field-help">Own fonts: upload the font file (woff2, woff, ttf or otf) under Media as a download and load it in your CSS like this: <code data-i18n-skip>@font-face { font-family: Own; src: url(/downloads/own.woff2); }</code>. Images and fonts may also stand in the stylesheet as <code>data:</code> addresses, SVG symbols too.</p>
+        </details>
+
+        <h3>Custom HTML</h3>
+        <p class="hint">Goes onto every page of the built website, without any check. Scripts run only on your web space: the preview and “Open website” block them here, and the preview shows nothing from outside either.</p>
+        <label>Custom HTML in the head <textarea id="customHeadHtml" class="css-box" spellcheck="false" aria-describedby="customHeadHtmlHelp"></textarea></label>
+        <p id="customHeadHtmlHelp" class="field-help">Stands on every page before &lt;/head&gt;.</p>
+        <label>Custom HTML at the end <textarea id="customBodyHtml" class="css-box" spellcheck="false" aria-describedby="customBodyHtmlHelp"></textarea></label>
+        <p id="customBodyHtmlHelp" class="field-help">Stands on every page before &lt;/body&gt;. Your own images work as in a post, with /images/picture.png.</p>
+        <button id="saveSiteBtn" class="primary wide" type="button">Save settings</button>
+      </section>
+
+      <section id="tagsPanel" class="side-panel">
+        <p class="hint">Tags are plain text markers. Renaming them also updates your posts.</p>
+        <div class="mini-form"><input id="newTagName" type="text" placeholder="New tag" aria-label="New tag"><button id="addTagBtn" type="button">Create tag</button></div>
+        <div id="tagList" class="tag-editor-list"></div>
+      </section>
+
+      <section id="menuPanel" class="side-panel">
+        <p class="hint">Menu items are managed here like in a small navigation manager. Header, footer and widget menu are separate menus.</p>
+
+        <div class="menu-editor-head panel-tab-head"><h3>Header menu</h3><button id="addMenuBtn" type="button">Add header menu item</button></div>
+        <p class="hint">This menu appears at the top of the website.</p>
+        <div id="menuList" class="menu-editor-list"></div>
+
+        <div class="menu-editor-head panel-tab-head"><h3>Footer menu</h3><button id="addFooterMenuBtn" type="button">Add footer menu item</button></div>
+        <label class="checkline"><input id="footerMenuEnabled" type="checkbox"> Show footer menu</label>
+        <div id="footerMenuList" class="menu-editor-list"></div>
+
+        <div class="menu-editor-head panel-tab-head"><h3>Widget menu</h3><button id="addWidgetMenuBtn" type="button">Add widget menu item</button></div>
+        <p class="hint">This menu can be used by a menu widget in the sidebar.</p>
+        <div id="widgetMenuList" class="menu-editor-list"></div>
+
+        <button id="saveMenuBtn" class="primary wide" type="button">Save menus</button>
+      </section>
+
+      <section id="widgetsPanel" class="side-panel">
+        <p class="hint">Widgets only appear when the sidebar is enabled. When saving, Werkstatt asks if there are active widgets while the sidebar is still turned off.</p>
+        <div id="widgetList" class="menu-editor-list"></div>
+        <button id="addWidgetBtn" type="button">Add text widget</button>
+        <button id="saveWidgetsBtn" class="primary wide" type="button">Save widgets</button>
+      </section>
+
+      <section id="mediaPanel" class="side-panel">
+        <p class="hint">The media library opens on the right as its own workspace. Files in use are protected so no broken images or downloads can occur.</p>
+        <button id="refreshMediaBtn" type="button" class="wide">Refresh media</button>
+        <button id="mediaUploadImageBtn" type="button" class="wide">Upload image</button>
+        <button id="mediaUploadFileBtn" type="button" class="wide">Upload download</button>
+        <button id="deleteUnusedMediaBtn" type="button" class="wide danger">Delete unused media</button>
+        <p class="hint">Tip: Click an image in the preview to edit its alt text, caption, size, alignment or lightbox.</p>
+      </section>
+
+      <section id="importPanel" class="side-panel"></section>
+
+      <section id="safetyPanel" class="side-panel"></section>
+
+      <section id="trashPanel" class="side-panel"></section>
+
+      <section id="resetPanel" class="side-panel">
+        <p class="hint">Before resetting, Werkstatt automatically creates a backup in the folder <code>backups/</code> . “Empty project” removes content, pages, media, trash, tags and the built output; a localized sample post can be restored separately.</p>
+        <div class="reset-actions">
+          <button type="button" data-reset-mode="design">Reset design and interface</button>
+          <button type="button" data-reset-mode="menus_widgets">Reset menus and widgets</button>
+          <button type="button" data-reset-mode="structure">Reset structure and permalinks</button>
+          <button type="button" data-reset-mode="settings">Reset all settings</button>
+          <button type="button" data-reset-mode="demo_content">Restore sample post</button>
+          <button class="danger" type="button" data-reset-mode="project">Empty and completely reset the project</button>
+        </div>
+      </section>
+
+      <section id="helpPanel" class="side-panel help-panel">
+        <section class="help-section">
+          <h3>Starting, address and quitting</h3>
+          <p>Werkstatt runs entirely locally on your computer. On the very first start, choose Deutsch or English and then an empty project or a sample project. The empty project is selected by default and contains no posts, pages, categories, tags, menu items or widgets. A selected sample project is created completely in the chosen language.</p>
+          <p>Changing the Werkstatt language later normally changes only the interface. For a clearly recognized sample project, Werkstatt asks separately whether unchanged sample texts, sample slugs, tags, menus and widgets should also be switched. Your own or edited content is never translated automatically.</p>
+          <p>The actual address used by this instance is:</p>
+          <pre id="helpLocalAddress" data-i18n-skip>http://127.0.0.1:7070</pre>
+          <p>If the selected port is occupied, Werkstatt uses the next free port within its small local port range. Starting it again reuses the same project instance whenever possible.</p>
+          <p>Quit: use “Quit” at the top or press Ctrl + C in the corresponding terminal. You can check the current status without changing the project:</p>
+          <pre data-i18n-skip>python3 werkstatt.py --status</pre>
+          <p>On Windows, use “py -3 werkstatt.py --status” instead. If the project folder is deleted or moved while Werkstatt is running, Werkstatt shuts itself down after a short check.</p>
+        </section>
+
+        <section class="help-section">
+          <h3>First publication</h3>
+          <ol class="help-list">
+            <li>Under Design → Website, enter a complete https:// base URL. It is required for canonical links, RSS, the sitemap and robots.txt.</li>
+            <li>Save posts, pages and settings. “Build website” then creates the static output atomically in public/.</li>
+            <li>Saving keeps an entry locally. Its status decides whether the build puts it on the website: drafts stay in Werkstatt; “Published”, “Experimental”, “Stable” and “Archived” appear. A post dated in the future waits until that date.</li>
+            <li>Building or opening the website never uploads anything.</li>
+            <li>“Open website” saves pending changes, builds the website afresh and then opens exactly that output in the browser.</li>
+            <li>“Upload folder” builds again and then opens public/. Upload only its contents to your web space, never the complete Werkstatt folder.</li>
+          </ol>
+          <pre data-i18n-skip>public/index.html
+public/example-post/index.html
+public/tags/...
+public/assets/...</pre>
+          <p>Many index.html files are normal. The exact folder of a post depends on the URL format selected under “Structure”.</p>
+          <div class="help-quicklinks">
+            <button type="button" data-help-panel="design">Go to Design</button>
+            <button type="button" data-help-panel="structure">Go to Structure</button>
+            <button type="button" data-help-panel="safety">Go to Backup and checks</button>
+          </div>
+        </section>
+
+        <section class="help-section">
+          <h3>Search engines and previews</h3>
+          <ul class="help-list">
+            <li>Under Design → SEO &amp; preview, set the website default for indexing and link following. All four combinations of index/noindex and follow/nofollow are available.</li>
+            <li>Posts and pages use the website default unless you deliberately override it in the content SEO section.</li>
+            <li>Under “Search preview &amp; expert options”, control text, image and video previews, image indexing, translations, expiration and indexifembedded.</li>
+            <li>Optional Googlebot and Googlebot News directives are emitted as separate meta tags. Bing noarchive and nocache may be selected separately or together.</li>
+            <li>The preview shows the actual generated meta tags. Invalid or conflicting directives are rejected when saving.</li>
+            <li>noindex and nofollow are not access protection. Confidential content requires a protected web server.</li>
+          </ul>
+        </section>
+
+        <section class="help-section">
+          <h3>Custom CSS</h3>
+          <ul class="help-list">
+            <li>Design → Custom CSS edits <code>static/custom.css</code>. The file is loaded after the theme and the design settings.</li>
+            <li>The expandable CSS reference lists stable classes for layout, header, navigation, posts, pages, widgets, footer, search, Fediverse, lightbox and the optional back-to-top button.</li>
+            <li>Use CSS variables such as <code>--accent</code>, <code>--text</code>, <code>--bg</code>, <code>--line</code>, <code>--radius</code> so your changes work in light and dark mode.</li>
+            <li>Custom rules apply only to the built website. Werkstatt automatically checks for unsafe URL schemes when saving and building; external resources are shown in the project checks.</li>
+          </ul>
+          <div class="help-quicklinks"><button type="button" data-help-panel="design">Go to custom CSS</button></div>
+        </section>
+
+        <section class="help-section">
+          <h3>Content, media and navigation</h3>
+          <ul class="help-list">
+            <li>Posts are ongoing entries; pages are fixed content such as a legal notice or privacy policy.</li>
+            <li>In the content editor, the title, status and all writing tools stay directly visible. Open the slug, date, summary, taxonomy, images, SEO and page options through “Details”; all existing functions remain available there.</li>
+            <li>Categories are broad sections and tags are finer keywords. Public taxonomy pages contain published content only.</li>
+            <li>Images and downloads are stored locally under static/images/ and static/downloads/. Werkstatt inserts them as root-relative paths such as /images/photo.jpg so deployments below a base path keep working. Check alt text and the visible caption for images.</li>
+            <li>The internal target chooser for menus offers public targets only. Custom URLs remain possible; the publish check reports missing local targets.</li>
+            <li>Inactive menu entries and widgets remain saved but do not appear on the built website.</li>
+            <li>Under Design → Public post details, you can enable a local Fediverse sharing box. It appears only below posts, never on pages or index views. For optional software detection, the visitor’s browser connects directly to the instance they entered.</li>
+          </ul>
+          <div class="help-quicklinks">
+            <button type="button" data-help-panel="posts">Go to Posts</button>
+            <button type="button" data-help-panel="pages">Go to Pages</button>
+            <button type="button" data-help-panel="media">Go to Media</button>
+            <button type="button" data-help-panel="menu">Go to Menus</button>
+            <button type="button" data-help-panel="widgets">Go to Widgets</button>
+          </div>
+        </section>
+
+        <section class="help-section">
+          <h3>Import and follow-up</h3>
+          <ul class="help-list">
+            <li>Create a preview first, review conflicts and apply the import only afterwards. Discarding a preview does not change the project.</li>
+            <li>Werkstatt and Markdown imports can preserve existing status values. WordPress and Ghost content is initially imported as drafts for safe follow-up.</li>
+            <li>“Needs review” shows imported content with pending follow-up. “With missing media” shows technical markers for images or downloads that were not transferred.</li>
+            <li>A successful import does not rebuild public/ automatically. Review the imported content and then run “Build website” or the publish check.</li>
+            <li>If an error or cancellation occurs while writing, Werkstatt rolls the import back completely; the safety backup remains available.</li>
+          </ul>
+          <button type="button" data-help-panel="import">Go to Import &amp; migration</button>
+        </section>
+
+        <section class="help-section">
+          <h3>Backup, restore, trash and reset</h3>
+          <ul class="help-list">
+            <li>Backups contain project data including the trash, but not public/, earlier backups, exports or program files.</li>
+            <li>Before a restore and every valid destructive reset action, Werkstatt automatically creates a safety backup.</li>
+            <li>Restore and reset build matching new output. If the build fails, stale output that no longer matches is discarded; the safety backup provides the way back.</li>
+            <li>Trash entries can be restored or deleted permanently. Damaged or unsafe entries remain visible but cannot be restored.</li>
+            <li>Exports are transfer archives. Creating project, post or page exports does not overwrite active project data.</li>
+          </ul>
+          <div class="help-quicklinks">
+            <button type="button" data-help-panel="safety">Go to Backup</button>
+            <button type="button" data-help-panel="trash">Go to Trash</button>
+            <button type="button" data-help-panel="reset">Go to Reset</button>
+          </div>
+        </section>
+
+        <section class="help-section">
+          <h3>Check before uploading</h3>
+          <ul class="help-list">
+            <li>Publish check: builds the website and checks the finished output, required files, media, internal links and external assets.</li>
+            <li>Stability report: adds technical details about structure, build and reports. It is not required for normal operation.</li>
+            <li>Full run: runs the build, publish check and stability check and also creates a fresh backup and project export.</li>
+            <li>For longer local operations, Werkstatt shows a progress bar and the current step. Percentages appear only when progress can actually be measured.</li>
+            <li>Then use “Open website” and check navigation, images, downloads, search, RSS and responsive layout.</li>
+            <li>Only the contents of public/ should be shared or uploaded. backups/, exports/, imports/, trash/, checks/ and program files stay local.</li>
+          </ul>
+          <button type="button" data-help-panel="safety">Open checks</button>
+        </section>
+
+        <section class="help-section">
+          <h3>Keyboard and dialogs</h3>
+          <div class="kbd-list">
+            <div class="kbd-row"><span><kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>S</kbd></span><span>save the open post or page</span></div>
+            <div class="kbd-row"><span><kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>B</kbd></span><span>make selected text bold</span></div>
+            <div class="kbd-row"><span><kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>I</kbd></span><span>make selected text italic</span></div>
+            <div class="kbd-row"><span><kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>Enter</kbd></span><span>confirm the open Werkstatt dialog</span></div>
+            <div class="kbd-row"><span><kbd>Esc</kbd></span><span>close a dialog, media details, action menu or Zen mode</span></div>
+            <div class="kbd-row"><span><kbd>←</kbd>/<kbd>→</kbd>, <kbd>Home</kbd>, <kbd>End</kbd></span><span>move between subtabs of a settings area</span></div>
+          </div>
+          <p class="hint">The bold and italic shortcuts work only in the Markdown content field. Unsaved changes are shown next to the version at the top; closing the browser window triggers a warning.</p>
+        </section>
+
+        <section class="help-section">
+          <h3>Files, privacy and troubleshooting</h3>
+          <ul class="help-list">
+            <li>Werkstatt itself works locally and does not require an internet connection. By default, the built website loads no external fonts, CDNs or trackers and sets no cookies.</li>
+            <li>Content and settings are stored as readable Markdown, JSON and CSS files in the project folder. “About” shows the actual paths.</li>
+            <li>If an action is unclear, open its report under “Backup”. Error messages identify the affected file or URL whenever possible.</li>
+            <li>The included README.md explains startup, platform launchers and package integrity. The full license text is in LICENSE.</li>
+          </ul>
+          <button type="button" data-help-panel="about">Open system information</button>
+        </section>
+      </section>
+
+      <section id="aboutPanel" class="side-panel about-panel">
+        <section class="about-dashboard">
+          <div class="about-hero">
+            <div class="about-logo-card about-logo-large">
+              <img class="about-logo" src="/werkstatt/werkstatt-lockup.svg" alt="Werkstatt">
+            </div>
+            <div class="about-copy">
+              <h3>Werkstatt</h3>
+              <p>Your local writing and publishing tool for static websites.</p>
+
+              <h4>What is Werkstatt?</h4>
+              <p>Werkstatt is a local application for content, pages, media, menus, widgets and static website output. It helps you maintain a website calmly on your own computer and publish it as a finished folder.</p>
+
+              <h4>Idea</h4>
+              <p>The idea behind it is a tool that stays deliberately understandable: write, organize, design, build and upload. Without unnecessary distraction and without an opaque admin interface.</p>
+
+              <h4>Local approach</h4>
+              <p>Werkstatt runs on your computer. Content, settings, media, backups and trash live in the project folder. The <code>public/</code> folder contains the finished static website.</p>
+
+              <h4>Simplicity</h4>
+              <p>The focus is on clarity and traceability: find content again, understand settings, back up changes and publish the website deliberately.</p>
+
+              <h4>Transparency</h4>
+              <p>By default the published website loads no external assets, no trackers and sets no cookies. Everything that gets published is visible in the project.</p>
+            </div>
+          </div>
+
+          <div class="about-stat-grid">
+            <div class="about-stat"><strong id="aboutVersionValue">1.0.0</strong><span>Version</span></div>
+            <div class="about-stat"><strong>static</strong><span>Output</span></div>
+            <div class="about-stat"><strong>local</strong><span id="aboutHostValue">127.0.0.1</span></div>
+            <div class="about-stat"><strong>AGPLv3</strong><span>License</span></div>
+          </div>
+
+          <section class="about-section">
+            <h3>License and copyright</h3>
+            <dl class="about-table">
+              <dt>License</dt><dd id="aboutLicenseValue">GNU Affero General Public License v3.0</dd>
+              <dt>License text</dt><dd class="about-value-actions"><code id="aboutLicenseFile">LICENSE</code><button type="button" data-copy-about="aboutLicenseFile" aria-label="Copy license path">Copy</button></dd>
+              <dt>Copyright</dt><dd id="aboutCopyrightValue">© 2026 Jools</dd>
+              <dt>Warranty</dt><dd id="aboutWarrantyValue">Werkstatt is free software: you may pass it on and change it under the GNU Affero General Public License v3.0 and the additional terms in LICENSE. It comes without any warranty.</dd>
+              <dt>Website</dt><dd><a id="aboutWebsiteValue" href="https://kjojo.de" target="_blank" rel="nofollow noopener noreferrer">kjojo.de</a></dd>
+            </dl>
+          </section>
+
+          <section class="about-section">
+            <h3>Project folder</h3>
+            <dl class="about-table">
+              <dt>Project name</dt><dd class="about-value-actions"><code id="aboutProjectName">—</code><button type="button" data-copy-about="aboutProjectName" aria-label="Copy project name">Copy</button></dd>
+              <dt>Project path</dt><dd class="about-value-actions"><code id="aboutProjectPath">—</code><button type="button" data-copy-about="aboutProjectPath" aria-label="Copy project path">Copy</button></dd>
+              <dt>Program file</dt><dd class="about-value-actions"><code id="aboutProgramPath">—</code><button type="button" data-copy-about="aboutProgramPath" aria-label="Copy program file">Copy</button></dd>
+              <dt>Content</dt><dd class="about-value-actions"><code id="aboutContentPath">—</code><button type="button" data-copy-about="aboutContentPath" aria-label="Copy content path">Copy</button></dd>
+              <dt>Pages</dt><dd class="about-value-actions"><code id="aboutPagesPath">—</code><button type="button" data-copy-about="aboutPagesPath" aria-label="Copy pages path">Copy</button></dd>
+              <dt>Media root</dt><dd class="about-value-actions"><code id="aboutMediaPath">—</code><button type="button" data-copy-about="aboutMediaPath" aria-label="Copy media path">Copy</button></dd>
+              <dt>Images</dt><dd class="about-value-actions"><code id="aboutImagesPath">—</code><button type="button" data-copy-about="aboutImagesPath" aria-label="Copy images path">Copy</button></dd>
+              <dt>Downloads</dt><dd class="about-value-actions"><code id="aboutDownloadsPath">—</code><button type="button" data-copy-about="aboutDownloadsPath" aria-label="Copy downloads path">Copy</button></dd>
+              <dt>Output</dt><dd class="about-value-actions"><code id="aboutOutputPath">—</code><button type="button" data-copy-about="aboutOutputPath" aria-label="Copy output path">Copy</button></dd>
+              <dt>Backups</dt><dd class="about-value-actions"><code id="aboutBackupsPath">—</code><button type="button" data-copy-about="aboutBackupsPath" aria-label="Copy backups path">Copy</button></dd>
+              <dt>Trash</dt><dd class="about-value-actions"><code id="aboutTrashPath">—</code><button type="button" data-copy-about="aboutTrashPath" aria-label="Copy trash path">Copy</button></dd>
+            </dl>
+          </section>
+
+          <section class="about-section">
+            <h3>Package</h3>
+            <dl class="about-table">
+              <dt>Files</dt><dd id="aboutPackageFiles">—</dd>
+              <dt>Python</dt><dd id="aboutPythonValue">—</dd>
+              <dt>Python requirement</dt><dd id="aboutPythonRequirementValue">Python 3.12 or newer</dd>
+              <dt>Dependencies</dt><dd id="aboutDependenciesValue">No pip or npm packages; Python standard library and bundled local web files.</dd>
+              <dt>Online assets</dt><dd id="aboutOnlineAssetsValue">No automatically loaded online assets.</dd>
+              <dt>README</dt><dd class="about-value-actions"><code id="aboutReadmeFile">README.md</code><button type="button" data-copy-about="aboutReadmeFile" aria-label="Copy README path">Copy</button></dd>
+            </dl>
+          </section>
+
+          <section class="about-section">
+            <h3>Program and system</h3>
+            <dl class="about-table">
+              <dt>Output</dt><dd id="aboutOutputValue">static website</dd>
+              <dt>Target systems</dt><dd id="aboutTargetValue">Linux, macOS and Windows</dd>
+              <dt>System</dt><dd id="aboutSystemValue">—</dd>
+              <dt>Architecture</dt><dd id="aboutArchitectureValue">—</dd>
+              <dt>Local address</dt><dd class="about-value-actions"><a id="aboutLocalUrlValue" href="#">—</a><button type="button" data-copy-about="aboutLocalUrlValue" aria-label="Copy local address">Copy</button></dd>
+              <dt>Port</dt><dd id="aboutPortValue">—</dd>
+              <dt>Started</dt><dd id="aboutStartedAtValue">—</dd>
+              <dt>Mode</dt><dd id="aboutModeValue">local</dd>
+            </dl>
+          </section>
+        </section>
+      </section>
+    </aside>
+
+    <section id="browserPane" class="browser-pane" aria-label="Content list" hidden></section>
+
+    <section id="workspacePane" class="workspace-pane" aria-label="Section" hidden></section>
+
+    <section class="editor-pane" aria-label="Editor">
+      <div class="editor-head">
+        <div class="mode-label"><strong id="editorTypeLabel">Post</strong></div>
+        <div class="editor-actions">
+          <button id="editorDetailsBtn" type="button" aria-expanded="false" aria-controls="editorDetailsPanel" title="Show or hide post details">Details</button>
+          <button id="saveBtn" type="button" class="primary" title="Saves this entry locally in the project folder (Ctrl/Cmd+S).">Save</button>
+          <button id="previewBtn" type="button" title="Show or hide the editor preview">Preview off</button>
+          <button id="zenBtn" type="button" title="Enable distraction-free writing mode">Zen</button>
+        </div>
+      </div>
+      <div class="editor-primary" aria-label="Essential details">
+        <label class="title-field">Title <input id="title" type="text" placeholder="Title"></label>
+        <label class="status-field">Status <select id="status"><option value="entwurf">Draft</option><option value="veröffentlicht">Published</option><option value="experimentell">Experimental</option><option value="stabil">Stable</option><option value="archiviert">Archived</option></select><small id="statusHelp" class="field-help" aria-live="polite"></small></label>
+      </div>
+
+      <div id="editorDetailsPanel" class="editor-details-panel" role="region" aria-label="Post details" hidden>
+        <div class="editor-meta editor-meta-compact">
+        <label class="slug-field">Slug <input id="slug" type="text" placeholder="is generated automatically"></label>
+        <label id="dateLabel" class="date-field">Published on <input id="date" type="datetime-local"></label>
+        <div class="readonly-field modified-field" id="modifiedInfo"><span>Last modified</span><strong id="modifiedDisplay">Not saved yet</strong><input id="modified" type="hidden"></div>
+        <label class="summary-field">Summary <input id="summary" type="text" placeholder="A short sentence for list views"><small class="field-help">Used in lists, RSS and as a fallback for the meta description.</small></label>
+
+        <details class="span-4 editor-foldout post-only">
+          <summary>Taxonomy</summary>
+          <div class="foldout-grid">
+            <label id="categoryLabel">Category <input id="category" type="text" placeholder="e.g. scripts"></label>
+            <label id="tagsLabel">Tags <input id="tags" type="text" placeholder="bash, linux, backup"></label>
+            <label>Position in the category <input id="postSortOrder" type="number" step="1" min="-999999" max="999999"><small class="field-help">Only for a category with its own order (Categories &amp; tags → Edit). Smaller numbers come first; posts without a number follow by title.</small></label>
+          </div>
+        </details>
+
+        <details class="span-4 editor-foldout">
+          <summary>Images</summary>
+          <div class="foldout-grid">
+            <label class="post-only">Featured image <div class="input-with-button"><input id="featuredImage" type="text" placeholder="/images/featured-image.png"><button id="featuredImageBtn" type="button">Choose image</button></div><small class="field-help">Shown in the post and optionally used in list views.</small></label>
+            <label class="post-only">Caption of the featured image <input id="featuredImageCaption" type="text" maxlength="1000"><small class="field-help">Shown under the featured image in the post and in the feed. Links, *italic* and **bold** work, e.g. Image: [Name](https://example.org)</small></label>
+            <label>Social/preview image <div class="input-with-button"><input id="postImage" type="text" placeholder="/images/preview.png"><button id="postImageBtn" type="button">Choose image</button></div><small class="field-help">Optional for Open Graph and JSON-LD. It is not displayed as visible content. Empty = featured image or the default social image.</small></label>
+            <label>Alt text of the preview image <input id="postImageAlt" type="text" maxlength="500"><small class="field-help">Describes the preview image or, without one, the featured image for people who cannot see it.</small></label>
+          </div>
+        </details>
+
+        <details class="span-4 seo-details editor-foldout"><summary id="seoDetailsSummary">SEO</summary>
+          <div class="seo-grid">
+            <label>SEO title <input id="seoTitle" type="text" maxlength="120"><small class="field-help">Optional. Empty = normal title.</small></label>
+            <label>Meta description <textarea id="postMetaDescription" rows="2" maxlength="300"></textarea><small id="postMetaDescriptionCount" class="field-help">Recommended: about 120–156 characters.</small></label>
+            <label>Canonical URL <input id="canonical" type="url" placeholder="optional"></label>
+            <fieldset class="robots-editor span-2" data-robots-editor="content">
+              <legend>Search engine controls</legend>
+              <input id="robots" type="hidden" value="inherit">
+              <input id="googlebotRobots" type="hidden" value="inherit">
+              <input id="googlebotNewsRobots" type="hidden" value="inherit">
+              <input id="bingRobots" type="hidden" value="inherit">
+              <div class="robots-grid">
+                <label>Setting
+                  <select data-robots-field="mode">
+                    <option value="inherit">Use website default</option>
+                    <option value="custom">Customize for this content</option>
+                  </select>
+                </label>
+                <label>Indexing
+                  <select data-robots-field="index"><option value="index">Allow</option><option value="noindex">Do not allow</option></select>
+                </label>
+                <label>Links on this page
+                  <select data-robots-field="follow"><option value="follow">Allow following</option><option value="nofollow">Do not allow following</option></select>
+                </label>
+              </div>
+              <details class="robots-advanced">
+                <summary>Search preview &amp; expert options</summary>
+                <div class="robots-grid">
+                  <label>Text snippet
+                    <select data-robots-field="snippet-mode"><option value="default">Let the search engine decide</option><option value="none">Show no text snippet</option><option value="max">Maximum number of characters</option><option value="unlimited">No fixed limit</option></select>
+                  </label>
+                  <label data-robots-limit="snippet">Maximum characters
+                    <input data-robots-field="max-snippet" type="number" min="0" max="2147483647" step="1" value="120">
+                  </label>
+                  <label>Image preview
+                    <select data-robots-field="image-preview"><option value="default">Let the search engine decide</option><option value="none">None</option><option value="standard">Standard size</option><option value="large">Allow large</option></select>
+                  </label>
+                  <label>Video preview
+                    <select data-robots-field="video-mode"><option value="default">Let the search engine decide</option><option value="none">No video preview</option><option value="max">Maximum seconds</option><option value="unlimited">No fixed limit</option></select>
+                  </label>
+                  <label data-robots-limit="video">Maximum seconds
+                    <input data-robots-field="max-video" type="number" min="0" max="2147483647" step="1" value="15">
+                  </label>
+                  <label>Expiration date in search results
+                    <input data-robots-field="unavailable-after" type="text" maxlength="40" placeholder="YYYY-MM-DD or ISO date-time">
+                  </label>
+                  <label class="checkline"><input data-robots-field="image-index" type="checkbox" checked> Allow indexing images on this page</label>
+                  <label class="checkline"><input data-robots-field="translate" type="checkbox" checked> Allow translated search results</label>
+                  <label class="checkline"><input data-robots-field="indexifembedded" type="checkbox"> Google: allow indexing when embedded despite noindex</label>
+                  <label>Googlebot directives
+                    <input data-robots-field="googlebot" type="text" maxlength="500" placeholder="optional, e.g. nosnippet,notranslate">
+                    <small class="field-help">Optional validated expert value for Googlebot only. Empty = use the general directives.</small>
+                  </label>
+                  <label>Googlebot News directives
+                    <input data-robots-field="googlebot-news" type="text" maxlength="500" placeholder="optional, e.g. noindex">
+                    <small class="field-help">Optional validated expert value for Google News only. Empty = use the general directives.</small>
+                  </label>
+                  <fieldset class="robots-bing-options">
+                    <legend>Bing-specific directives</legend>
+                    <label class="checkline"><input data-robots-field="bing-noarchive" type="checkbox"> noarchive</label>
+                    <label class="checkline"><input data-robots-field="bing-nocache" type="checkbox"> nocache</label>
+                    <small class="field-help">Both directives may be selected separately or together. Google ignores them.</small>
+                  </fieldset>
+                </div>
+              </details>
+              <div class="robots-preview" aria-live="polite"><strong>Generated meta tags</strong><code data-robots-preview></code></div>
+              <p class="field-help">noindex and nofollow are not access protection. Private content requires a protected web server.</p>
+            </fieldset>
+            <label class="page-only">Menu label <input id="pageMenuLabel" type="text" placeholder="e.g. Legal notice"><small class="field-help">Used only for the automatically added header link.</small></label>
+            <label class="page-only">Menu order <input id="pageSortOrder" type="number" value="100" step="1" min="-999999" max="999999"><small class="field-help">Smaller numbers appear earlier among automatically added page links.</small></label>
+            <label class="checkline page-only"><input id="pageShowInMenu" type="checkbox"> Show this page automatically in the header menu</label>
+          </div>
+        </details>
+        </div>
+      </div>
+
+      <div class="formatbar" aria-label="Formatting">
+        <button type="button" data-action="undo" title="Undo – Ctrl/Cmd+Z">↶</button>
+        <button type="button" data-action="redo" title="Redo – Ctrl/Cmd+Shift+Z">↷</button>
+        <span class="divider"></span>
+        <button type="button" data-action="bold" title="Bold – Ctrl/Cmd+B"><strong>B</strong></button>
+        <button type="button" data-action="italic" title="Italic – Ctrl/Cmd+I"><em>I</em></button>
+        <button type="button" data-action="strike" title="Strikethrough"><s>S</s></button>
+        <button type="button" data-action="underline" title="Underlined"><u>U</u></button>
+        <span class="divider"></span>
+        <button type="button" data-action="h1" title="Heading 1">H1</button>
+        <button type="button" data-action="h2" title="Heading 2">H2</button>
+        <button type="button" data-action="h3" title="Heading 3">H3</button>
+        <span class="divider"></span>
+        <button type="button" data-action="ul" title="Bulleted list">• List</button>
+        <button type="button" data-action="ol" title="Numbered list">1. List</button>
+        <button type="button" data-action="inlinecode" title="Inline code">&lt;&gt;</button>
+        <button type="button" data-action="codeblock" title="Code block">Code</button>
+        <button type="button" data-action="quote" title="Quote">Quote</button>
+        <button type="button" data-action="hr" title="Divider">—</button>
+        <button type="button" data-action="table" title="Insert table">Table</button>
+        <span class="divider"></span>
+        <button type="button" data-action="link" title="Insert link">Link</button>
+        <button type="button" data-action="image" title="Insert image with alt text and optional caption">Image</button>
+        <button type="button" data-action="download" title="Insert file as download">File</button>
+        <button type="button" data-action="emoji" title="Insert emoji/smiley">🙂</button>
+      </div>
+
+      <textarea id="body" class="writer" spellcheck="true" placeholder="Write your text here. The buttons create Markdown in the background. Images appear in the preview." aria-label="Content"></textarea>
+      <input id="imageInput" type="file" accept="image/*" hidden>
+      <input id="downloadInput" type="file" hidden>
+      <input id="featuredImageInput" type="file" accept="image/*" hidden>
+      <input id="postImageInput" type="file" accept="image/*" hidden>
+      <input id="socialImageInput" type="file" accept="image/*" hidden>
+      <input id="siteFaviconInput" type="file" accept="image/*" hidden>
+      <input id="siteLogoInput" type="file" accept="image/*" hidden>
+      <input id="mediaImageInput" type="file" accept="image/*" multiple hidden>
+      <input id="mediaFileInput" type="file" multiple hidden>
+    </section>
+
+    <section class="preview-pane" aria-label="Preview">
+      <div class="preview-head"><strong>Preview</strong><span>rendered locally</span></div>
+      <!-- sandbox ohne allow-scripts: in der Vorschau wird bewusst kein Script ausgeführt
+           (Defense-in-Depth gegen künftig übersehenes Escaping). allow-same-origin bleibt,
+           damit die Oberfläche per contentDocument die Bild-Bearbeitung anbinden kann.
+           allow-scripts NICHT ergänzen – das würde den Schutz bei Same-Origin aufheben. -->
+      <iframe id="previewFrame" title="Preview" sandbox="allow-same-origin"></iframe>
+    </section>
+
+    <section id="mediaWorkspace" class="media-workspace" aria-label="Media library" hidden>
+      <div class="workspace-head">
+        <div>
+          <strong>Media library</strong>
+          <span>Manage images and downloads</span>
+        </div>
+        <div class="workspace-actions">
+          <button id="mediaUploadImageBtn2" type="button">Upload image</button>
+          <button id="mediaUploadFileBtn2" type="button">Upload download</button>
+          <button id="deleteUnusedMediaBtn2" type="button" class="danger">Delete unused</button>
+        </div>
+      </div>
+      <div class="media-toolbar">
+        <input id="mediaSearch" type="search" placeholder="Search media" aria-label="Search media">
+        <select id="mediaFilter" title="Filter" aria-label="Filter">
+          <option value="all">All media</option>
+          <option value="image">Images only</option>
+          <option value="download">Downloads only</option>
+          <option value="used">In use</option>
+          <option value="unused">Unused</option>
+        </select>
+        <select id="mediaSort" title="Sorting" aria-label="Sorting">
+          <option value="name">Name</option>
+          <option value="size_desc">Size descending</option>
+          <option value="size_asc">Size ascending</option>
+          <option value="date_desc">Newest first</option>
+          <option value="date_asc">Oldest first</option>
+          <option value="usage">Usage</option>
+        </select>
+        <div class="segmented" role="group" aria-label="View">
+          <button id="mediaViewGrid" class="active" type="button">Grid</button>
+          <button id="mediaViewList" type="button">List</button>
+        </div>
+      </div>
+      <div class="media-library-layout">
+        <div id="mediaGrid" class="media-grid" aria-live="polite"></div>
+        <aside id="mediaDetail" class="media-detail" aria-label="Media details">
+          <p class="hint">Select a media file to see details, usage and actions.</p>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <div id="emojiPanel" class="emoji-panel" hidden>
+    <div class="emoji-head"><strong>Insert emoji</strong><button id="emojiClose" type="button" title="Close">×</button></div>
+    <input id="emojiSearch" type="search" placeholder="Search, e.g. heart, check, idea" aria-label="Search emojis">
+    <div id="emojiGrid" class="emoji-grid"></div>
+  </div>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h2 id="modalTitle">Note</h2>
+      <p id="modalText"></p>
+      <div id="modalFields" class="modal-fields"></div>
+      <div class="modal-actions">
+        <button id="modalCancel" type="button">Cancel</button>
+        <button id="modalOk" class="primary" type="button">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="operationProgress" class="operation-progress-overlay" hidden>
+    <section class="operation-progress-card" role="status" aria-live="polite" aria-atomic="true">
+      <div class="operation-progress-head">
+        <strong id="operationProgressTitle">Werkstatt is working</strong>
+        <span id="operationProgressValue">running</span>
+      </div>
+      <div id="operationProgressBar" class="operation-progress-bar is-indeterminate" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuetext="Fortschritt noch nicht bestimmbar">
+        <span id="operationProgressFill"></span>
+      </div>
+      <p id="operationProgressMessage">Preparing the operation …</p>
+      <small id="operationProgressDetail"></small>
+      <small id="operationProgressMeta">Fully local</small>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="langSetup" class="lang-setup" data-i18n-skip hidden>
+    <div class="lang-setup__card" role="dialog" aria-modal="true" aria-labelledby="langSetupTitle">
+      <section id="setupLanguageStep">
+        <img class="lang-setup__icon" src="/werkstatt/werkstatt-favicon.png" alt="" width="64" height="64">
+        <h2 id="langSetupTitle">Welcome to Werkstatt · Willkommen bei Werkstatt</h2>
+        <p>Please choose your interface language.<br>Bitte wähle die Sprache der Werkstatt-Oberfläche.</p>
+        <div class="lang-setup__buttons">
+          <button type="button" class="primary" data-lang-choice="en">English</button>
+          <button type="button" class="primary" data-lang-choice="de">Deutsch</button>
+        </div>
+        <p class="lang-setup__hint">You can change the interface language later without changing your content.<br>Die Sprache der Oberfläche lässt sich später ändern, ohne deine Inhalte zu verändern.</p>
+      </section>
+      <section id="setupProjectStep" hidden>
+        <button id="setupBackBtn" class="lang-setup__back" type="button">← Back</button>
+        <h2 id="setupProjectTitle">Create project</h2>
+        <p id="setupProjectIntro"></p>
+        <div class="lang-setup__choices">
+          <label class="lang-setup__choice">
+            <input type="radio" name="setupProfile" value="empty" checked>
+            <span><strong id="setupEmptyTitle"></strong><small id="setupEmptyText"></small></span>
+          </label>
+          <label class="lang-setup__choice">
+            <input type="radio" name="setupProfile" value="sample">
+            <span><strong id="setupSampleTitle"></strong><small id="setupSampleText"></small></span>
+          </label>
+        </div>
+        <p id="setupProjectNote" class="lang-setup__hint"></p>
+        <button id="setupCreateBtn" class="primary lang-setup__create" type="button">Create project</button>
+      </section>
+    </div>
+  </div>
+  <style>
+    .lang-setup { position: fixed; inset: 0; z-index: 12000; background: rgba(250, 247, 241, .98); display: flex; align-items: center; justify-content: center; padding: 1.2rem; }
+    .lang-setup[hidden], .lang-setup [hidden] { display: none !important; }
+    .lang-setup__card { max-width: 36rem; width: 100%; background: var(--panel, #fff); color: var(--text, #222); border: 1px solid var(--line, #ccc); border-radius: 14px; padding: 1.6rem 1.7rem; text-align: center; box-shadow: 0 18px 54px rgba(0,0,0,.3); }
+    .lang-setup__icon { display: block; margin: 0 auto .8rem; image-rendering: auto; }
+    .lang-setup__card h2 { margin: 0 0 .7rem; font-size: 1.25rem; }
+    .lang-setup__buttons { display: flex; gap: .8rem; justify-content: center; margin: 1.1rem 0; }
+    .lang-setup__buttons button { min-width: 9rem; font-size: 1.02rem; }
+    .lang-setup__hint { opacity: .78; font-size: .9rem; }
+    .lang-setup__back { display: block; margin: -.35rem 0 .75rem; padding: .35rem .55rem; background: transparent; border: 0; color: inherit; }
+    .lang-setup__choices { display: grid; gap: .75rem; margin: 1.15rem 0; text-align: left; }
+    .lang-setup__choice { display: flex; gap: .8rem; align-items: flex-start; border: 1px solid var(--line, #ccc); border-radius: 10px; padding: .9rem 1rem; cursor: pointer; }
+    .lang-setup__choice:has(input:checked) { outline: 2px solid var(--accent, #5b3f59); outline-offset: 1px; }
+    .lang-setup__choice input { margin-top: .22rem; }
+    .lang-setup__choice strong, .lang-setup__choice small { display: block; }
+    .lang-setup__choice small { margin-top: .22rem; opacity: .78; line-height: 1.4; }
+    .lang-setup__create { width: 100%; margin-top: .65rem; }
+  </style>
+</body>
+</html>

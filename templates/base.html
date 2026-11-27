@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="{{ lang }}" data-color-mode="{{ color_mode }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{ page_title }}</title>
+  {{ meta_tags }}
+  <link rel="stylesheet" href="{{ root }}assets/theme.css">
+  <link rel="stylesheet" href="{{ root }}assets/settings.css">
+  <link rel="stylesheet" href="{{ root }}assets/custom.css">
+  {{ rss_link }}
+  {{ color_toggle_script }}
+</head>
+<body {{ body_attrs }}>
+  <a class="skip-link" href="#inhalt">{{ skip_label }}</a>
+  <header class="site-header {{ header_class }}">
+    <div class="wrap header-inner">
+      <a class="brand" href="{{ home_href }}">
+        {{ brand_html }}
+      </a>
+      {{ menu_toggle_html }}
+      <div class="header-actions" id="wsHeaderActions">
+        <nav class="nav" aria-label="{{ nav_aria }}">
+          {{ nav_html }}
+        </nav>
+        {{ search_html }}
+        {{ color_toggle_html }}
+      </div>
+    </div>
+  </header>
+  {{ search_bar_html }}
+  <main id="inhalt" class="wrap main {{ main_class }}" tabindex="-1">
+    <div class="primary-content">
+      {{ content }}
+    </div>
+    {{ sidebar }}
+  </main>
+  <footer class="site-footer {{ footer_class }}">
+    <div class="wrap footer-inner">
+      {{ footer_inner }}
+    </div>
+  </footer>
+  {{ back_to_top_markup }}
+  {{ lightbox_markup }}
+  {{ lightbox_script }}
+  {{ back_to_top_script }}
+  {{ menu_toggle_script }}
+</body>
+</html>

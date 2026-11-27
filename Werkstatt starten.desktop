@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=Werkstatt
+Name[de]=Werkstatt starten
+Comment=Start the local Werkstatt CMS
+Comment[de]=Lokales Werkstatt-CMS starten
+TryExec=sh
+Exec=sh -c "APP=\\"\\$1\\"; DIR=\\"\\$(dirname \\"\\$APP\\")\\"; cd \\"\\$DIR\\" && exec ./start-linux.sh" werkstatt %k
+Icon=werkstatt-local-cms
+Terminal=true
+Categories=Development;
+StartupNotify=false
