@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Transactional backup restore and interrupted-restore recovery."""
 
 from __future__ import annotations
@@ -439,7 +442,7 @@ def restore_backup(project: Path | str, data: 'bytes | bytearray | str | os.Path
                     quarantine_saved = False
                     safety = {'file': ''}
                     damaged_message = _('Backup restored, but the damaged previous state could not be archived automatically and was kept in the restore workspace for manual recovery.')
-            report = {'ok': True, 'kind': 'restore', 'file': safe_name, 'restored_at': security_now(), 'safety_backup': safety.get('file', ''), 'message': damaged_message if damaged_state else _('Backup restored. A safety backup was created automatically beforehand.'), 'public_rebuilt': public_status['rebuilt'], 'public_error': public_status['error'], 'counts': manifest.get('counts', {})}
+            report = {'ok': True, 'kind': 'restore', 'file': str(filename or safe_name), 'restored_at': security_now(), 'safety_backup': safety.get('file', ''), 'message': damaged_message if damaged_state else _('Backup restored. A safety backup was created automatically beforehand.'), 'public_rebuilt': public_status['rebuilt'], 'public_error': public_status['error'], 'counts': manifest.get('counts', {})}
             if damaged_state:
                 report['damaged_state_preserved'] = bool(quarantine_saved)
                 if not quarantine_saved:

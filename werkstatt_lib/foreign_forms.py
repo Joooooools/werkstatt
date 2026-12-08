@@ -1,8 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Text forms that other programs write: dates and the head of a Markdown file."""
 
 from __future__ import annotations
 
 import datetime as _dt
+import itertools
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -108,10 +113,16 @@ def several_categories_notes(count: int) -> list[str]:
     from .i18n import _
     return [_('Posts with several categories ({count}): Werkstatt has one category per post, the first one is taken over.').format(count=count)] if count else []
 
-def markdown_import_date_notes(kind: str, dates: list[str], modified: list[str]) -> list[str]:
-    """The notes of a Markdown preview: these files get a new date when they are taken over."""
+def markdown_import_date_notes(kind: str, dates: list[str], modified: list[str], unread: list[str] = (), left_out: list[str] = ()) -> list[str]:
+    """The notes of a Markdown preview: these files get a new date when they are taken over; in these the import
+    takes a field over as written, and leaves the tags out (foreign_head) - the one note for both said the tags
+    were taken over (P-02, P-03)."""
     from .i18n import _
     notes: list[str] = []
+    if unread:
+        notes.append(_('Fields in a YAML form the import does not read are taken over as written ({count}): {names}').format(count=len(unread), names=_note_names(list(unread))))
+    if left_out:
+        notes.append(_('Tags in a YAML form the import does not read are left out ({count}): {names}').format(count=len(left_out), names=_note_names(list(left_out))))
     if dates:
         notes.append(_('Date cannot be read, the time of the import applies and the post becomes a draft ({count}): {names}').format(count=len(dates), names=_note_names(dates)) if kind == 'posts' else unreadable_dates_note(dates))
     if modified:
@@ -125,7 +136,7 @@ def kept_date_notes(posts: list[str], pages: list[str], modified: list[str]) -> 
     return [_(text).format(count=len(names), names=_note_names(names)) for text, names in texts if names]
 
 # The head Hugo writes: +++ lines around "key = value".
-TOML_HEAD_RE = re.compile('^\\+\\+\\+[ \\t]*\\r?\\n(.*?)\\r?\\n\\+\\+\\+[ \\t]*(?:\\r?\\n(.*))?$', re.S)
+TOML_HEAD_RE = re.compile('^\\+\\+\\+[ \\t]*(?:\\r\\n|\\r|\\n)(.*?)(?:\\r\\n|\\r|\\n)\\+\\+\\+[ \\t]*(?:(?:\\r\\n|\\r|\\n)(.*))?$', re.S)
 
 # A key of that head: bare, or in quotes as TOML allows ("date" is date, AP-67).
 TOML_KEY_RE = re.compile('^\\s*(?:"([^"\\\\]*)"|\'([^\']*)\'|([A-Za-z0-9_-]+))\\s*=\\s*')
@@ -218,10 +229,9 @@ def _toml_head_pairs(head: str) -> tuple[list[tuple[str, str]], list[tuple[str, 
     table ([extra], [params], …) belongs to that table - read as the entry's own, a status there published a
     draft (AP-69). A head that is TOML is read by tomllib, with its comments, escapes and strings over several
     lines (AP-70); line by line only a head that is not."""
-    import tomllib
     from .domain import frontmatter_lines, join_tag_values, unquote_frontmatter_value
     try:
-        data = tomllib.loads(head)
+        data = toml_loads(head)
     except Exception:
         data = None
     if data is not None:
@@ -252,10 +262,31 @@ def toml_head_fields(head: str) -> dict[str, str]:
     return {**fields_once(pairs), **fields_once(zola)}
 
 def toml_fields_named_twice(raw: str) -> bool:
-    """Whether a TOML head names a field twice (status and Status): a damaged head, as in YAML (AP-71)."""
+    """Whether a TOML head names a field twice (status and Status): a damaged head, as in YAML (AP-71). A field at
+    the top that is a table as well ([date], date.note) is named twice too: no TOML reader reads it (WK-013). Asked
+    only of a head tomllib cannot read - ["date.note"] or ["da te"] is another table, read so it stopped the build (WA-11)."""
+    import tomllib
+    from .domain import frontmatter_lines
     toml = TOML_HEAD_RE.match(raw)
     found = _toml_head_pairs(toml.group(1)) if toml else ()
-    return any(len({key for key, _value in pairs}) != len(pairs) for pairs in found)
+    if any(len({key for key, _value in pairs}) != len(pairs) for pairs in found):
+        return True
+    try:
+        toml_loads(toml.group(1)) if toml else None
+        return False
+    except tomllib.TOMLDecodeError:
+        pass
+    lines = frontmatter_lines(toml.group(1))
+    places = toml_tables(lines)
+    tables = {place.strip('[]').split('.')[0] for place in places if place}
+    tables |= {re.sub('[\\s\'"=]', '', key.group()).split('.')[0].lower() for line, place in zip(lines, places) if place == '' and not TOML_KEY_RE.match(line) and (key := TOML_ANY_KEY_RE.match(line))}
+    return bool(tables & {key for key, _value in found[0]})
+
+def toml_loads(text: str) -> dict[str, Any]:
+    """tomllib.loads of a head as the file has it: tomllib knows LF and CRLF only, and a head with CR it could not
+    read passed each check that asked it, a date written over a table too (WA-09, WK-013)."""
+    import tomllib
+    return tomllib.loads(text.replace('\r\n', '\n').replace('\r', '\n'))
 
 def yaml_plain_safe(text: str) -> bool:
     """Whether a YAML reader reads ``text``, written bare behind "key: ", as that very text. Not so with a sign at its
@@ -345,7 +376,9 @@ def _yaml_quoted(text: str, start: int) -> tuple[str, int] | None:
             size = {'x': 2, 'u': 4, 'U': 8}.get(code, 0)
             digits = text[index + 2:index + 2 + size]
             if size and len(digits) == size and all(c in '0123456789abcdefABCDEF' for c in digits):
-                out.append(chr(int(digits, 16)) if int(digits, 16) < 0x110000 else '')
+                if int(digits, 16) >= 0x110000:
+                    return None  # no character: left out, the text changed unseen (P-04)
+                out.append(chr(int(digits, 16)))
             elif code in _YAML_ESCAPES:
                 out.append(_YAML_ESCAPES[code])
             else:
@@ -498,9 +531,10 @@ def yaml_anchors(lines: list[str]) -> dict[str, str | None]:
 
 def _flow_joined(parts: list[str]) -> tuple[str, bool] | None:
     """A YAML flow list written over the lines ``parts`` as one line, its comments taken out, and whether there
-    were any: # after a space and outside quotes starts a comment to the end of its line (AP-103). None where a
-    quoted text goes over a blank line or ends a line in a backslash."""
-    out, commented, quote, start = [], False, '', True
+    were any: # after a space and outside quotes starts a comment to the end of its line (AP-103). A backslash
+    that ends a line in double quotes joins it to the next without a space, as in YAML; in single quotes it is
+    a backslash; a blank line in quotes is a line break (M-02, F-01). None for a quote that does not close."""
+    joined, glue, commented, quote, start = '', '', False, '', True
     for part in parts:
         line, index, kept = part, 0, []
         while index < len(line):
@@ -525,11 +559,16 @@ def _flow_joined(parts: list[str]) -> tuple[str, bool] | None:
                 kept.append(char)
             index += 1
         text = ''.join(kept).strip()
-        if quote and (not text or text.endswith('\\')):
+        if quote == '"' and _escaped_space_ends(''.join(kept)):
             return None
+        if quote and not text:
+            joined, glue = joined + '\n', ''
+            continue
+        escaped = quote == '"' and (len(text) - len(text.rstrip('\\'))) % 2 == 1
         if text:
-            out.append(text)
-    return (None if quote else (' '.join(out), commented))
+            joined += glue + (text[:-1] if escaped else text)
+            glue = '' if escaped else ' '
+    return (None if quote else (joined, commented))
 
 
 def yaml_tag_list(lines: list[str], anchors: dict[str, str | None] | None = None, nulls: bool = False) -> tuple[list[tuple[str, str]], bool] | None:
@@ -573,6 +612,7 @@ def yaml_tag_list(lines: list[str], anchors: dict[str, str | None] | None = None
         texts = []
         for number, piece in enumerate(pieces):
             text, commented = _yaml_cut(piece)
+            text = '' if piece.lstrip().startswith('#') else text  # - # note is an empty item, the note no tag (F-02)
             if commented and number < len(pieces) - 1:
                 return False
             exact = exact and not commented
@@ -653,6 +693,185 @@ def yaml_tags_field(lines: list[str], index: int) -> tuple[str, int]:
     return join_tag_values(items), index
 
 
+_UNREAD = object()  # a YAML form the import does not follow (yaml_scalar)
+_UNSTORABLE_RE = re.compile('[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\ud800-\\udfff]')
+
+
+def foreign_head(raw: str, name: str) -> tuple[dict[str, str], str, list[str]]:
+    """The head of a Markdown file from another system (Hugo, Jekyll) as a YAML
+    reader reads it: "K\\u00f6ln" as Köln, 'O''Brien' as O'Brien, a comment
+    behind a value or in place of it left out - also behind tags -, a value
+    over several lines or a block text (>- or |) whole. Read as Werkstatt
+    reads its own files, a title kept its comment and a summary was ">-"
+    (WC-04, WD-01, S-01, N-02, N-03). Werkstatt's own files keep that reading
+    (parse_frontmatter, AP-96): Werkstatt writes in quotes what YAML reads
+    otherwise (AP-80), and a title written by hand keeps its #. Also returns
+    the fields Werkstatt reads that are written in a form the import does not
+    follow, taken over as written and named in the preview. A value whose
+    escapes make a character no file can hold (\\0, a lone surrogate) is
+    refused here, before a preview or a file is written (N-01, N-02, S-02)."""
+    from .defaults import FRONTMATTER_RE
+    from .domain import frontmatter_lines, parse_frontmatter
+    from .i18n import _
+    meta, body = parse_frontmatter(raw)
+    match = FRONTMATTER_RE.match(raw[1:] if raw.startswith('\ufeff') else raw)
+    lines, unread = frontmatter_lines(match.group(1)) if match else [], []
+    for index, line in enumerate(lines):
+        key, _colon, value = line.partition(':')
+        key = key.strip().lower()
+        if not line.strip() or line[:1] in ' \t#' or ':' not in line or key not in meta:
+            continue
+        if key in ('tags', 'tag'):
+            meta[key], read = _foreign_tags(lines, index)
+            if not read:
+                unread.append(key)
+            continue
+        read = yaml_scalar(lines, index)
+        if isinstance(read, str):
+            meta[key] = read
+        elif read is _UNREAD and key in READ_FIELDS:
+            unread.append(key)
+    if 'tag' in meta and not meta.get('tags'):
+        meta['tags'] = meta.pop('tag')  # taken as the tags, as markdown_tags_from_meta takes it - kept as tag:, the post had none
+    from .domain import split_tag_values
+    from .import_markdown import markdown_tag_text
+    # Checked as they are kept: the tags the import takes, tags: or tag:, after their escapes are read (Y-02, K-01, R-03, L-01, E-01);
+    # read as written - parse_tags shows such a character as U+FFFD (NG-03), the import refuses it.
+    for key, value in [*meta.items(), *(('tags', tag) for tag in split_tag_values(markdown_tag_text(meta)))]:
+        if _UNSTORABLE_RE.search(str(value)):
+            raise ValueError(_('The Markdown file “{name}” holds a character in “{field}” that cannot be stored.').format(name=name, field=key))
+    return meta, body, unread
+
+
+def _escaped_space_ends(line: str) -> bool:
+    """Whether a line in double quotes ends in an escaped space or tab (\\ followed by blanks): YAML keeps the
+    blank, the folding here takes the backslash for a joined line (P-02, P-03)."""
+    found = re.search('(\\\\+)[ \t]+$', line)
+    return bool(found) and len(found.group(1)) % 2 == 1
+
+def _open_escaped_blank(lines: list[str]) -> bool:
+    """Whether the double-quoted value that opens lines[0] ends a line in an escaped blank while it is still open.
+    A comment behind its closing quote is no part of it, a backslash at its end neither (WK-007, WK-008)."""
+    for number, line in enumerate(lines):
+        if re.match('(?:[^"\\\\]|\\\\.)*"', line[1:] if number == 0 else line):
+            return False
+        if _escaped_space_ends(line):
+            return True
+    return False
+
+
+def _foreign_tags(lines: list[str], index: int) -> tuple[str, bool]:
+    """The tags of the field at lines[index] (tags: or tag:) as Werkstatt keeps
+    them, and whether the import read them: a list - in [ ] or of - items, on
+    the line or the next, with an anchor or an alias - as yaml_tag_list reads
+    it, a single value as every field. What it does not read with certainty
+    gives no tags and is named: a fall back to the lines as written made a
+    comment a public tag (A9-01, M-01, F-02), and a list in a list or a map
+    went in as text (M-03, F-03). A comment alone is no value (L-02, E-02)."""
+    first = lines[index].partition(':')[2].strip()
+    end = yaml_field_end(lines, index) + 1  # with the indented lines behind it: in quotes, '    # B' is text
+    field = lines[index + 1:end] + list(itertools.takewhile(lambda line: not line.strip() or line[:1] in ' \t', lines[end:]))
+    content = [at for at, line in enumerate(field) if line.strip() and not line.strip().startswith('#')]
+    start = first if first and not first.startswith('#') else field[content[0]].strip() if content else ''
+    item = start[:1] == '-' and start[1:2] in ('', ' ', '\t')
+    if not start:
+        return '', True
+    if item or start[0] in '[&*!':
+        # A list that begins on the next line, read as YAML reads it there: behind the key.
+        written = [lines[index], *field] if first == start else ['tags:', *field] if item else ['tags: ' + start, *field[content[0] + 1:]]
+        found = yaml_tag_list(written, yaml_anchors(lines))
+        return ('[' + ', '.join(json.dumps(tag, ensure_ascii=False) for tag, _written in found[0]) + ']', True) if found else ('', False)
+    read = yaml_scalar(lines, index)
+    if not isinstance(read, str):
+        return '', False
+    return ('[' + json.dumps(read, ensure_ascii=False) + ']' if start[0] in '"\'' else read), True
+
+
+def yaml_scalar(lines: list[str], index: int) -> Any:
+    """The text of the YAML field at lines[index] as a YAML reader reads it:
+    quoted (folded over the indented lines below, a backslash at a line end
+    joins), plain (folded until a comment), or a block text; a comment alone
+    is no value. _UNREAD for a form not followed: a list, a map, an anchor,
+    an alias, a YAML tag, a quote that does not close."""
+    written = lines[index].partition(':')[2]  # the line the value stands in, as written
+    text = written.strip()
+    below = list(itertools.takewhile(lambda line: not line.strip() or line[:1] in ' \t', lines[index + 1:]))
+    if text.startswith('#'):
+        text = ''
+    if not text:
+        while below and (not below[0].strip() or below[0].strip().startswith('#')):
+            below.pop(0)
+        if not below:
+            return ''
+        written, text, below = below[0], below[0].strip(), below[1:]
+    if text[0] in '[{' or text == '-' or text[:2] in ('- ', '-\t'):
+        return _UNREAD  # a list or a map is no text; -foo is (K-03, R-05)
+    if text[0] in '&*!%@`':
+        return _UNREAD
+    if text[0] in '|>':
+        block = _yaml_block(_yaml_cut(text)[0].strip(), below)
+        return _UNREAD if block is None else block
+    if text[0] == '"' and _open_escaped_blank([written.lstrip(), *below]):
+        return _UNREAD
+    if text[0] in '"\'':
+        folded, gap = text.rstrip(' \t'), 0
+        for line in below:
+            if not line.strip():
+                gap += 1
+                continue
+            escaped = text[0] == '"' and (len(folded) - len(folded.rstrip('\\'))) % 2 == 1
+            folded = (folded[:-1] if escaped else folded) + ('\n' * gap if gap else '' if escaped else ' ') + line.strip(' \t')
+            gap = 0
+        found = _yaml_quoted(folded, 0)
+        return found[0] if found and (not folded[found[1]:].strip() or re.match('[ \t]+#', folded[found[1]:])) else _UNREAD
+    plain, comment = _yaml_cut(text)
+    plain, gap = plain.strip(), 0
+    for line in below:
+        part, had = ('', True) if line.strip().startswith('#') else _yaml_cut(line.strip())
+        if not part.strip():
+            gap, comment = gap + (not line.strip()), comment or had
+            continue
+        if comment:
+            return _UNREAD  # text after a comment is no YAML
+        plain += ('\n' * gap if gap else ' ') + part.strip()
+        gap, comment = 0, had
+    return _UNREAD if ': ' in plain or ':\n' in plain or plain.endswith(':') else plain
+
+
+def _yaml_block(head: str, below: list[str]) -> str | None:
+    """A YAML block text, | as written or > folded, with its chomping (-, +)."""
+    match = re.fullmatch('([|>])(?:([1-9])([-+]?)|([-+])([1-9]?))?', head)
+    if not match:
+        return None
+    indent, chomp, lines = int(match.group(2) or match.group(5) or 0), match.group(3) or match.group(4) or '', []
+    leading = 0  # blank lines before the first text count for its indentation, as YAML reads it
+    for line in below:
+        width = len(line) - len(line.lstrip(' '))
+        if line.strip():
+            indent = indent or max(width, leading)
+            if width < indent or not width:
+                break
+        elif not indent:
+            leading = max(leading, len(line))
+        lines.append(line[indent:] if line.strip() or (indent and len(line) > indent) else '')
+    ends = len(lines) - len(list(itertools.takewhile(lambda line: not line, reversed(lines))))
+    content, text, gap, before = lines[:ends], '', 0, None
+    for line in content:
+        if not line:
+            gap += 1
+            continue
+        more = line[:1] in ' \t'
+        if match.group(1) == '|' or before is None:
+            text += '\n' * (gap + (before is not None)) + line
+        else:
+            text += '\n' * (gap + (more or before)) if gap or more or before else ' '
+            text += line
+        gap, before = 0, more
+    if not content:
+        return '\n' * len(lines) if chomp == '+' else ''
+    return text + ('' if chomp == '-' else '\n' if not chomp else '\n' * (len(lines) - ends + 1))
+
+
 def yaml_item(text: str) -> str:
     """One item of a YAML block list (- "K\\u00f6ln"): a quoted one as YAML reads it, else as Werkstatt reads a value."""
     from .domain import unquote_frontmatter_value
@@ -727,12 +946,13 @@ def head_keys(raw: str) -> list[str] | None:
 
 def unreadable_date_warnings(project: Path) -> list[tuple[str, str]]:
     """What the project check says about each date that cannot be read, and where."""
+    from .media import markdown_files
     from .content import _read_content_text, is_public_status
     from .domain import normalize_loaded_status, parse_frontmatter
     from .i18n import _
     found: list[tuple[str, str]] = []
     for folder in ('content', 'pages'):
-        for file in sorted((project / folder).glob('*.md')):
+        for file in sorted(markdown_files(project / folder)):
             try:
                 meta = parse_frontmatter(_read_content_text(file))[0]
             except OSError:

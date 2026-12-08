@@ -1,7 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Project configuration, themes, palettes, and settings validation."""
 
 from __future__ import annotations
-
 
 import copy
 
@@ -273,7 +275,7 @@ def _guard_public_palette(bg: str, panel: str, text: str, line: str, code_bg: st
         repaired = True
     return (bg, panel, text, line, code_bg, repaired)
 MENU_LABEL_MAX = 80
-MENU_URL_MAX = 250
+MENU_URL_MAX = 2048  # as any other address (domain._parsed_http_url): a map link over 250 was refused (W110-04)
 MENU_ITEMS_MAX = 250
 ROBOTS_TXT_MAX = 20000
 WIDGET_ITEMS_MAX = 100
@@ -371,7 +373,7 @@ def _clean_menu(value: Any) -> list[dict[str, Any]]:
         if not label or not url:
             continue
         row = {key: copy.deepcopy(val) for key, val in item.items() if key not in {'label', 'url', 'enabled', 'new_window', 'rel'}}
-        row.update({'label': label[:80], 'url': url[:250], 'enabled': enabled})
+        row.update({'label': label[:80], 'url': url[:MENU_URL_MAX], 'enabled': enabled})
         # Offers only, chosen per item: a new window and the rel values a link may carry.
         if _yes_no_string(item.get('new_window'), 'no') == 'yes':
             row['new_window'] = 'yes'
@@ -405,7 +407,7 @@ def _clean_widgets(value: Any, lang: str='de') -> list[dict[str, Any]]:
         enabled = _yes_no_string(item.get('enabled'), 'no')
         count = _string(item.get('count') or '').strip()[:WIDGET_COUNT_MAX_DIGITS]
         if typ in WIDGET_COUNT_TYPES:
-            if not count.isdigit() or int(count) < 1:
+            if not count.isdecimal() or int(count) < 1:
                 count = WIDGET_DEFAULT_COUNTS.get(typ, '5')
         else:
             count = ''
@@ -452,6 +454,9 @@ def validate_widget_items(value: Any) -> None:
             raise ValueError(_('Widget {index} text may be at most {count} characters long.').format(index=idx, count=WIDGET_TEXT_MAX))
         if typ == 'html' and raw_text:
             item['text'] = sanitize_widget_html(raw_text, strict=True)
+            # The limit holds for the HTML as saved: cleaning can lengthen it ("&" is "&amp;", alt is alt=""), and reading cut the rest away unseen (WKA-03).
+            if len(item['text']) > WIDGET_TEXT_MAX:
+                raise ValueError(_('Once cleaned up, the HTML of widget {index} is {length} characters long (for example, & becomes &amp;). The limit is {count}.').format(index=idx, length=len(item['text']), count=WIDGET_TEXT_MAX))
         if typ in WIDGET_COUNT_TYPES:
             raw_count = str(item.get('count') or WIDGET_DEFAULT_COUNTS.get(typ, '5')).strip()
             if not re.fullmatch(f'[0-9]{{1,{WIDGET_COUNT_MAX_DIGITS}}}', raw_count) or int(raw_count) < 1:
@@ -568,6 +573,8 @@ def list_theme_problems(project: Path | str) -> list[dict[str, str]]:
     theme.json made a theme vanish without a word.
     """
     from .i18n import _
+    from .defaults import IGNORED_IMPORT_FILES
+    from .media import is_apple_double
     from .theme_styles import validate_custom_css_text
     project = project_path(project)
     root = project / 'themes-local'
@@ -602,7 +609,7 @@ def list_theme_problems(project: Path | str) -> list[dict[str, str]]:
                 problems.append({'path': f'{rel}/theme.css', 'message': str(exc)})
                 continue
             try:
-                extras = sorted(item.name for item in child.iterdir() if item.name not in {'theme.css', 'theme.json'})
+                extras = sorted(item.name for item in child.iterdir() if item.name not in {'theme.css', 'theme.json', *IGNORED_IMPORT_FILES} and not is_apple_double(item))
             except OSError:
                 extras = []
             if extras:
@@ -676,22 +683,27 @@ def site_config_from_data(project: Path, data: Any) -> dict[str, Any]:
                     # Damaged own code stays off the website, not as the text of a dict.
                     if key in {'custom_head_html', 'custom_body_html'} and not isinstance(value, str):
                         continue
-                    if key == 'menu':
-                        config['menu'] = _clean_menu(value)
-                    elif key == 'footer_menu':
-                        config['footer_menu'] = _clean_menu(value)
-                    elif key == 'widget_menu':
-                        config['widget_menu'] = _clean_menu(value)
-                    elif key == 'widgets':
-                        config['widgets'] = _clean_widgets(value, _public_language_from_config(data))
-                    elif key == 'category_sort':
-                        config['category_sort'] = clean_category_sort(value)
-                    elif key == 'category_descriptions':
-                        config['category_descriptions'] = clean_category_descriptions(value)
-                    elif key in ('category_hide_home', 'category_hide_feed'):
-                        config[key] = clean_category_flags(value)
-                    elif key in DEFAULT_SITE:
-                        config[key] = value
+                    # One damaged value keeps its default: it ended the reading, and every setting after it - the
+                    # widgets among them - went back to its default, stored so with the next save (WK-004).
+                    try:
+                        if key == 'menu':
+                            config['menu'] = _clean_menu(value)
+                        elif key == 'footer_menu':
+                            config['footer_menu'] = _clean_menu(value)
+                        elif key == 'widget_menu':
+                            config['widget_menu'] = _clean_menu(value)
+                        elif key == 'widgets':
+                            config['widgets'] = _clean_widgets(value, _public_language_from_config(data))
+                        elif key == 'category_sort':
+                            config['category_sort'] = clean_category_sort(value)
+                        elif key == 'category_descriptions':
+                            config['category_descriptions'] = clean_category_descriptions(value)
+                        elif key in ('category_hide_home', 'category_hide_feed'):
+                            config[key] = clean_category_flags(value)
+                        elif key in DEFAULT_SITE:
+                            config[key] = value
+                    except (ValueError, RecursionError):
+                        continue
         except (json.JSONDecodeError, ValueError, RecursionError, OSError):
             pass
     if not raw_has_setup_completed:
@@ -798,7 +810,8 @@ def _compute_site_document(project: Path | str, config: dict[str, Any], *, migra
     from .defaults import ALLOWED, DEFAULT_SITE
     from .domain import clean_bing_robots, clean_optional_robots, clean_robots, require_base_url_or_empty, require_mapping, require_public_asset_url_or_empty, require_public_link_url_or_empty
     from .i18n import _
-    from .routing import clean_path, migrate_structure_menu_links, validate_structure_settings
+    from .routing import clean_path, validate_structure_settings
+    from .structure_links import migrate_structure_menu_links
     from .starter import _public_language_from_config
     from .settings_merge import ROW_FIELDS, ROW_LISTS, content_trash_rows, merged_collection, note_rows, rows_known, rows_with_ids, saved_row_ids, site_row_order
     from .taxonomy import ensure_state_files_valid_for_mutation

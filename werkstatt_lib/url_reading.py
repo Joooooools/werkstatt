@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Addresses as the browser reads them (WHATWG URL standard, UTS 46 hosts).
 
 The publication check and "publish used media only" decide with this reading

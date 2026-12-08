@@ -1,9 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """WordPress import planning and transactional application."""
 
 from __future__ import annotations
 
 
-import json
 
 
 from pathlib import Path
@@ -108,12 +110,12 @@ def apply_wordpress_import(project: Path | str, token: str, preview: dict[str, A
     from .archives import create_backup
     from .config import project_path, read_site_config
     from .content import content_slug_set, load_pages, load_posts
-    from .diagnostics import security_now, security_stamp, unique_report_path
+    from .diagnostics import security_now
     from .domain import now_timestamp, serialize_frontmatter, slugify
     from .html_reading import without_unstorable_controls
     from .i18n import _
     from .import_project import validate_project_import_conflict_plan
-    from .import_storage import cleanup_import_preview, imports_dir
+    from .import_storage import finish_import
     from .wordpress_content import build_wordpress_link_map, wordpress_content_to_markdown, wordpress_featured_image_note, wordpress_records_from_archive
     project = project_path(project)
     import_progress(progress, 'validate', _('Checking conflict resolution …'))
@@ -236,8 +238,4 @@ def apply_wordpress_import(project: Path | str, token: str, preview: dict[str, A
     ignored_count = len(meta.get('ignored_files') or []) + sum((int(v) for v in ignored_types.values()))
     refuse_import_route_conflicts(project, backup)
     report = {'ok': True, 'kind': 'wordpress_import', 'import_kind': 'wordpress', 'applied_at': security_now(), 'source': archive_path.name, 'wordpress_source_file': meta.get('source_name', archive_path.name), 'conflict_strategy': conflict_strategy, 'safety_backup': backup.get('file', ''), 'counts': {'imported': imported, 'posts_imported': posts_imported, 'pages_imported': pages_imported, 'skipped': skipped, 'renamed': renamed, 'auto_renamed': auto_renamed, 'manual_renamed': manual_renamed, 'preview_conflicts': len(preview.get('conflicts') or []), 'media_new': media_new, 'media_reused': media_reused, 'media_renamed': media_renamed, 'tags_added': tags_added, 'tags_reused': tags_reused, 'ignored': ignored_count, 'shortcodes': shortcodes, 'external_media': external_media, 'missing_media': missing_media + int(preview.get('summary', {}).get('wordpress_missing_uploads') or 0), 'media_affected_items': media_affected_items, 'local_media': local_media_refs, 'internal_links': internal_links, 'unsupported_types': sum((int(v) for v in ignored_types.values())), 'wordpress_total_items': int(meta.get('wordpress_total_items') or 0), 'wordpress_supported_items': int(meta.get('wordpress_supported_items') or 0), 'wordpress_ignored_items': int(meta.get('wordpress_ignored_items') or 0), 'wordpress_comments': int(meta.get('wordpress_comments') or 0), 'wordpress_custom_fields': int(meta.get('wordpress_custom_fields') or 0), 'wordpress_duplicate_ids': int(meta.get('wordpress_duplicate_ids') or 0), 'wordpress_generated_slugs': int(meta.get('wordpress_generated_slugs') or 0), 'wordpress_empty_slugs': int(meta.get('wordpress_empty_slugs') or 0), 'wordpress_long_titles': int(meta.get('wordpress_long_titles') or 0), 'wordpress_empty_titles': int(meta.get('wordpress_empty_titles') or 0), 'wordpress_slug_adjustments': int(meta.get('wordpress_slug_adjustments') or 0), 'wordpress_missing_uploads': int(preview.get('summary', {}).get('wordpress_missing_uploads') or 0), 'wordpress_unusual_statuses': int(meta.get('wordpress_unusual_statuses_total') or 0)}, 'skipped_conflicts': skipped_conflicts[:500], 'renamed_slugs': renamed_slugs[:500], 'unsupported_types_detail': [{'type': str(key), 'count': int(value)} for key, value in sorted((ignored_types or {}).items(), key=lambda kv: str(kv[0]))], 'missing_media_refs': list(preview.get('missing_media_refs') or [])[:1000], 'wordpress_warnings': {'duplicate_ids': int(meta.get('wordpress_duplicate_ids') or 0), 'generated_slugs': int(meta.get('wordpress_generated_slugs') or 0), 'empty_slugs': int(meta.get('wordpress_empty_slugs') or 0), 'long_titles': int(meta.get('wordpress_long_titles') or 0), 'empty_titles': int(meta.get('wordpress_empty_titles') or 0), 'slug_adjustments': int(meta.get('wordpress_slug_adjustments') or 0), 'missing_uploads': int(preview.get('summary', {}).get('wordpress_missing_uploads') or 0), 'unusual_statuses': dict(meta.get('wordpress_unusual_statuses') or {})}, 'message': _('WordPress import finished. A safety backup was created automatically beforehand. For “All content” WordPress exports, posts and pages were imported; comments, menus, attachments, custom fields and other WordPress specifics stay out by design.'), 'source_format': 'wordpress', 'migration_notes': preview.get('migration_notes') or []}
-    report_path = unique_report_path(imports_dir(project), f'werkstatt-wordpress-import-{security_stamp()}')
-    atomic_write_text(report_path, json.dumps(report, ensure_ascii=False, indent=2) + '\n')
-    report['report'] = str(report_path)
-    cleanup_import_preview(project, token)
-    return report
+    return finish_import(project, token, report, 'werkstatt-wordpress-import')

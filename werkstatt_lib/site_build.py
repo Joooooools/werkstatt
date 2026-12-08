@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Static-site build, assets, feeds, search, and atomic publication."""
 
 from __future__ import annotations
@@ -10,10 +13,11 @@ import re
 import shutil
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote
 
 from .locking import _synchronized
 from .archive_io import replace_path
+from .domain import url_parts
 
 def _copy_regular_media(project: Path, rel: Path, dst: Path, allowed_suffixes: set[str]) -> None:
     """Copy only real, safe media files into the public output.
@@ -30,13 +34,14 @@ def _copy_regular_media(project: Path, rel: Path, dst: Path, allowed_suffixes: s
     included.
     """
     from .archive_io import open_contained_file
+    from .media import is_apple_double
     dst.mkdir(parents=True, exist_ok=True)
     for entry in sorted((project / rel).iterdir(), key=lambda p: p.name):
         if entry.name == '.keep' or entry.is_symlink():
             continue
         if entry.is_dir():
             _copy_regular_media(project, rel / entry.name, dst / entry.name, allowed_suffixes)
-        elif entry.is_file() and entry.suffix.lower() in allowed_suffixes:
+        elif entry.is_file() and entry.suffix.lower() in allowed_suffixes and not is_apple_double(entry):  # MAC-1-N4
             source = open_contained_file(project, rel / entry.name)
             if source is None:
                 continue
@@ -147,7 +152,7 @@ def _xml_text(value: Any) -> str:
 def feed_count(config: dict[str, Any]) -> int:
     """How many of the newest posts the feed holds (WF-3); 20 unless chosen."""
     value = str(config.get('feed_count') or '20')
-    return int(value) if value.isdigit() and 1 <= int(value) <= 100 else 20
+    return int(value) if value.isdecimal() and 1 <= int(value) <= 100 else 20
 
 def posts_shown_on(config: dict[str, Any], posts: list[dict[str, Any]], place: str) -> list[dict[str, Any]]:
     """The posts of the start page ('home') or the feed ('feed'), without the categories chosen to stay off it (JP-7)."""
@@ -243,7 +248,7 @@ def sitemap_urls(config: dict[str, Any], posts: list[dict[str, Any]], tags: set[
     from .domain import robots_allow_indexing
     from .page_render import home_content
     from .routing import archive_url, category_index_url, category_url, post_index_url, post_url, tag_index_url, tag_url
-    from .taxonomy import posts_in_category, posts_with_tag, public_tag_names
+    from .taxonomy import posts_by_tag, posts_in_category, public_tag_names, taxonomy_name_key
     urls: list[str] = []
     global_indexable = robots_allow_indexing(config)
 
@@ -277,8 +282,9 @@ def sitemap_urls(config: dict[str, Any], posts: list[dict[str, Any]], tags: set[
         # The caller may still hand in raw spellings; one tag must produce one
         # URL here, or the sitemap lists /tags/python/ twice and the publish
         # check compares it against a build that emitted it once.
+        tagged = posts_by_tag(posts)
         for tag in public_tag_names([{'tags': list(tags)}]):
-            add_paginated(tag_url(config, tag), posts_with_tag(posts, tag), tags_indexable)
+            add_paginated(tag_url(config, tag), tagged.get(taxonomy_name_key(tag), []), tags_indexable)
     if categories_indexable and yes(config.get('category_enabled')):
         urls.append(category_index_url(config))
         for category in categories or []:
@@ -311,7 +317,8 @@ def render_sitemap(config: dict[str, Any], posts: list[dict[str, Any]], tags: se
         body.append(f'  <url><loc>{html.escape(loc)}</loc>' + (f'<lastmod>{lastmod}</lastmod>' if lastmod else '') + '</url>')
     return '<?xml version="1.0" encoding="utf-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + '\n'.join(body) + '\n</urlset>\n'
 SEARCH_INDEX_FILENAME = 'suche-index.json'
-SEARCH_INDEX_TEXT_LIMIT = 8000
+# The whole text of a post or page: a word after the first 8000 characters was not found (W109-03).
+SEARCH_INDEX_TEXT_LIMIT = None
 
 def search_index_page_urls(config: dict[str, Any], pages: list[dict[str, Any]]) -> list[str]:
     """The address of each public page in the search index: the page shown
@@ -330,7 +337,7 @@ def build_search_index(config: dict[str, Any], posts: list[dict[str, Any]], page
     is stored as the website shows it, with a length cap, so that the file
     stays small and fast to load even with many posts.
     """
-    from .rendered_text import search_text
+    from .rendered_text import featured_caption_search_text, search_text
     from .config import yes
     from .public_render import public_date_label
     # A hit shows its date only where the entry itself shows it.
@@ -339,7 +346,7 @@ def build_search_index(config: dict[str, Any], posts: list[dict[str, Any]], page
     from .routing import post_url
     items: list[dict[str, Any]] = []
     for post in posts:
-        items.append({'kind': 'post', 'title': str(post.get('title') or ''), 'url': post_url(config, post), 'date': str(post.get('date') or ''), 'display_date': public_date_label(config, post, modified=False) if show_post_date else '', 'tags': [str(t) for t in post.get('tags') or []], 'category': str(post.get('category') or ''), 'summary': str(post.get('summary') or ''), 'text': search_text(post.get('body') or '', SEARCH_INDEX_TEXT_LIMIT)})
+        items.append({'kind': 'post', 'title': str(post.get('title') or ''), 'url': post_url(config, post), 'date': str(post.get('date') or ''), 'display_date': public_date_label(config, post, modified=False) if show_post_date else '', 'tags': [str(t) for t in post.get('tags') or []], 'category': str(post.get('category') or ''), 'summary': str(post.get('summary') or ''), 'text': ' '.join(part for part in (featured_caption_search_text(post, config), search_text(post.get('body') or '', SEARCH_INDEX_TEXT_LIMIT)) if part)})
     # The page shown on the start page is found as the start page.
     page_urls = dict(zip((id(page) for page in pages), search_index_page_urls(config, pages)))
     for page in pages:
@@ -353,7 +360,7 @@ def search_js(config: dict[str, Any] | None=None) -> str:
     "Local search script for the public site.\n\n    Deliberately a standalone file under assets/ (no inline script): this way\n    a CSP with ``script-src 'self'`` suffices on the web space. No\n    external services are contacted; the index comes via fetch from the same\n    source. Results are built exclusively via textContent, so that\n    content from the index is never interpreted as HTML.\n    "
     # A failed index request is not remembered: its message stays, and the next
     # search asks again instead of reporting no results until a reload (PUB-02).
-    script = "(function () {\n  'use strict';\n  var form = document.getElementById('wsSearchForm');\n  if (!form) return;\n  var input = document.getElementById('wsSearchInput');\n  var results = document.getElementById('wsSearchResults');\n  var status = document.getElementById('wsSearchStatus');\n  var indexUrl = form.getAttribute('data-index') || 'suche-index.json';\n  var root = form.getAttribute('data-root') || './';\n  var entries = null;\n  var loadPromise = null;\n  var timer = null;\n  var PAGE_SIZE = 50;\n  var shown = 0;\n  var moreButton = null;\n  var HIT_TEXT = JSOPT_HIT_TEXT;\n  var HIGHLIGHT = JSOPT_HIGHLIGHT;\n\n  function norm(value) {\n    var text = String(value || '').toLowerCase();\n    try { text = text.normalize('NFD').replace(/[\\u0300-\\u036f]/g, ''); } catch (e) {}\n    return text;\n  }\n\n  function loadIndex() {\n    if (loadPromise) return loadPromise;\n    status.textContent = JSTEXT_LOADING;\n    loadPromise = fetch(indexUrl, { credentials: 'same-origin' })\n      .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })\n      .then(function (data) {\n        entries = ((data && data.items) || []).map(function (item) {\n          return {\n            item: item,\n            title: norm(item.title),\n            tags: norm((item.tags || []).join(' ') + ' ' + (item.category || '')),\n            summary: norm(item.summary),\n            text: norm(item.text)\n          };\n        });\n        status.textContent = '';\n        return true;\n      })\n      .catch(function () {\n        entries = null;\n        loadPromise = null;\n        status.textContent = JSTEXT_LOADFAIL;\n        return false;\n      });\n    return loadPromise;\n  }\n\n  // The passage with the search word: some 70 characters before it and 110 after, cut between words - it read\n  // '... ügst du in einen Beitrag ... entscheid ...'. Where only a few characters of the text would be left out\n  // at its beginning or its end, the passage takes them instead of a mark for them (HB-46).\n  // Of several search words the one that stands first in the text gives the passage: with the first one typed\n  // alone, 'Reise Nachtzug' showed the summary and 'Nachtzug Reise' the passage (AP-5).\n  function excerptFor(item, terms) {\n    var text = String(item.text || item.summary || '');\n    // Folded letter by letter, each with its place in the text: a letter stored as letter and accent is one\n    // letter folded, and a place counted in the folded text cut the passage beside the search word (AP-10).\n    var folded = '', from = [], pos = -1, term = '';\n    for (var i = 0; i < text.length;) {\n      var one = String.fromCodePoint(text.codePointAt(i)), part = norm(one).replace(/ς/g, 'σ');\n      for (var j = 0; j < part.length; j += 1) { folded += part.charAt(j); from.push(i); }\n      i += one.length;\n    }\n    terms.forEach(function (word) { var at = folded.indexOf(word.replace(/ς/g, 'σ')); if (at >= 0 && (pos < 0 || at < pos)) { pos = at; term = word; } });\n    if (pos < 0) return String(item.summary || '').slice(0, 180);\n    var start = Math.max(0, from[pos] - 70);\n    var end = Math.min(text.length, (pos + term.length < from.length ? from[pos + term.length] : text.length) + 110);\n    var gap = function (at) { return text.charCodeAt(at) <= 32; };\n    for (var back = 0; start > 0 && !gap(start - 1) && back < 30; back += 1) start -= 1;\n    for (var on = 0; end < text.length && !gap(end) && on < 30; on += 1) end += 1;\n    if (start <= 15) start = 0;\n    if (text.length - end <= 15) end = text.length;\n    return (start > 0 ? '… ' : '') + text.slice(start, end).trim() + (end < text.length ? ' …' : '');\n  }\n\n  // Each search word in the shown text in a <mark>, found as the search finds\n  // it: without case and accents. Text nodes only, never markup (FI-2).\n  // Character by character, a pair of surrogates as one, and a final sigma\n  // as any sigma: the search lowers the whole text, which turns a closing\n  // \u03a3 into \u03c2, and \u03bf\u03c2 or a letter beyond U+FFFF stayed unmarked (PN-6).\n  function marked(node, text, terms) {\n    var folded = '', from = [], to = [];\n    for (var i = 0; i < text.length;) {\n      var one = String.fromCodePoint(text.codePointAt(i));\n      var part = norm(one).replace(/\u03c2/g, '\u03c3');\n      for (var j = 0; j < part.length; j += 1) { folded += part.charAt(j); from.push(i); to.push(i + one.length); }\n      i += one.length;\n    }\n    var ranges = [];\n    terms.forEach(function (term) {\n      term = term.replace(/\u03c2/g, '\u03c3');\n      var at = folded.indexOf(term);\n      while (at >= 0) { ranges.push([from[at], to[at + term.length - 1]]); at = folded.indexOf(term, at + 1); }\n    });\n    ranges.sort(function (a, b) { return a[0] - b[0]; });\n    var pos = 0, merged = [];\n    ranges.forEach(function (range) {\n      var last = merged[merged.length - 1];\n      if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]); else merged.push(range.slice());\n    });\n    merged.forEach(function (range) {\n      if (range[0] > pos) node.appendChild(document.createTextNode(text.slice(pos, range[0])));\n      var mark = document.createElement('mark');\n      mark.textContent = text.slice(range[0], range[1]);\n      node.appendChild(mark);\n      pos = range[1];\n    });\n    if (pos < text.length) node.appendChild(document.createTextNode(text.slice(pos)));\n  }\n\n  function run(query) {\n    var terms = norm(query).split(/\\s+/).filter(function (t) { return t.length >= 2; });\n    results.textContent = '';\n    if (!terms.length) {\n      status.textContent = query.trim() ? JSTEXT_TOOSHORT : '';\n      return;\n    }\n    var hits = [];\n    (entries || []).forEach(function (entry) {\n      var score = 0;\n      for (var i = 0; i < terms.length; i += 1) {\n        var t = terms[i];\n        var s = 0;\n        if (entry.title.indexOf(t) >= 0) s += 4;\n        if (entry.tags.indexOf(t) >= 0) s += 3;\n        if (entry.summary.indexOf(t) >= 0) s += 2;\n        if (entry.text.indexOf(t) >= 0) s += 1;\n        if (!s) { score = 0; break; }\n        score += s;\n      }\n      if (score > 0) hits.push({ entry: entry, score: score });\n    });\n    hits.sort(function (a, b) {\n      if (b.score !== a.score) return b.score - a.score;\n      return String(b.entry.item.date || '').localeCompare(String(a.entry.item.date || ''));\n    });\n    shown = 0;\n    if (!hits.length) { status.textContent = JSTEXT_NONE; return; }\n    showMore(hits, terms, false);\n  }\n\n  // 50 hits at a time; a button below the list shows the next 50.\n  function showMore(hits, terms, focusFirst) {\n    if (moreButton && moreButton.parentNode) moreButton.parentNode.removeChild(moreButton);\n    moreButton = null;\n    var next = hits.slice(shown, shown + PAGE_SIZE);\n    next.forEach(function (hit, index) {\n      var link = renderHit(hit, terms);\n      if (focusFirst && index === 0) link.focus();\n    });\n    shown += next.length;\n    status.textContent = hits.length === 1 ? JSTEXT_ONE : JSTEXT_MANY.replace('{n}', String(hits.length)) + (hits.length > shown ? JSTEXT_LIMIT.replace('{shown}', String(shown)) : '');\n    if (hits.length > shown) {\n      var more = document.createElement('button');\n      more.type = 'button';\n      more.className = 'search-more';\n      more.textContent = JSTEXT_MORE;\n      more.addEventListener('click', function () { showMore(hits, terms, true); });\n      results.appendChild(more);\n      moreButton = more;\n    }\n  }\n\n  function renderHit(hit, terms) {\n      var item = hit.entry.item;\n      var article = document.createElement('article');\n      article.className = 'entry search-hit';\n      var h2 = document.createElement('h2');\n      var link = document.createElement('a');\n      link.href = root + String(item.url || '/').replace(/^\\//, '');\n      link.textContent = item.title || item.url;\n      h2.appendChild(link);\n      article.appendChild(h2);\n      var meta = document.createElement('div');\n      meta.className = 'entry-meta';\n      var kind = document.createElement('span');\n      kind.textContent = item.kind === 'page' ? JSTEXT_PAGE : JSTEXT_POST;\n      meta.appendChild(kind);\n      if (item.display_date) {\n        var when = document.createElement('span');\n        when.textContent = item.display_date;\n        meta.appendChild(when);\n      }\n      article.appendChild(meta);\n      var p = document.createElement('p');\n      // The summary as the lists show it, or the passage with the search word (FI-2).\n      var text = HIT_TEXT === 'summary' && item.summary ? String(item.summary) : excerptFor(item, terms);\n      if (HIGHLIGHT) marked(p, text, terms); else p.textContent = text;\n      article.appendChild(p);\n      results.appendChild(article);\n      return link;\n  }\n\n  function schedule() {\n    if (timer) window.clearTimeout(timer);\n    timer = window.setTimeout(function () {\n      loadIndex().then(function (ready) { if (ready) run(input.value); });\n    }, 140);\n  }\n\n  form.addEventListener('submit', function (ev) {\n    ev.preventDefault();\n    loadIndex().then(function (ready) { if (ready) run(input.value); });\n  });\n  input.addEventListener('input', schedule);\n  input.addEventListener('focus', function () { loadIndex(); }, { once: true });\n\n  try {\n    var q = new URLSearchParams(window.location.search).get('q') || '';\n    if (q) {\n      input.value = q;\n      loadIndex().then(function (ready) { if (ready) run(q); });\n    }\n  } catch (e) {}\n})();\n"
+    script = "(function () {\n  'use strict';\n  var form = document.getElementById('wsSearchForm');\n  if (!form) return;\n  var input = document.getElementById('wsSearchInput');\n  var results = document.getElementById('wsSearchResults');\n  var status = document.getElementById('wsSearchStatus');\n  var indexUrl = form.getAttribute('data-index') || 'suche-index.json';\n  var root = form.getAttribute('data-root') || './';\n  var entries = null;\n  var loadPromise = null;\n  var timer = null;\n  var PAGE_SIZE = 50;\n  var shown = 0;\n  var moreButton = null;\n  var HIT_TEXT = JSOPT_HIT_TEXT;\n  var HIGHLIGHT = JSOPT_HIGHLIGHT;\n\n  function norm(value) {\n    var text = String(value || '').toLowerCase();\n    try { text = text.normalize('NFD').replace(/[\\u0300-\\u036f]/g, ''); } catch (e) {}\n    // A closing sigma is a sigma: lowered, \u03a3 at the end of a word is \u03c2, and \u03bf\u03c3 found no \u039f\u03a3 (WS-003).\n    return text.replace(/ς/g, 'σ');\n  }\n\n  function loadIndex() {\n    if (loadPromise) return loadPromise;\n    status.textContent = JSTEXT_LOADING;\n    loadPromise = fetch(indexUrl, { credentials: 'same-origin' })\n      .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })\n      .then(function (data) {\n        entries = ((data && data.items) || []).map(function (item) {\n          return {\n            item: item,\n            title: norm(item.title),\n            tags: norm((item.tags || []).join(' ') + ' ' + (item.category || '')),\n            summary: norm(item.summary),\n            text: norm(item.text)\n          };\n        });\n        status.textContent = '';\n        return true;\n      })\n      .catch(function () {\n        entries = null;\n        loadPromise = null;\n        status.textContent = JSTEXT_LOADFAIL;\n        return false;\n      });\n    return loadPromise;\n  }\n\n  // The passage with the search word: some 70 characters before it and 110 after, cut between words - it read\n  // '... ügst du in einen Beitrag ... entscheid ...'. Where only a few characters of the text would be left out\n  // at its beginning or its end, the passage takes them instead of a mark for them (HB-46).\n  // Of several search words the one that stands first in the text gives the passage: with the first one typed\n  // alone, 'Reise Nachtzug' showed the summary and 'Nachtzug Reise' the passage (AP-5).\n  function excerptFor(item, terms) {\n    var text = String(item.text || item.summary || '');\n    // Folded letter by letter, each with its place in the text: a letter stored as letter and accent is one\n    // letter folded, and a place counted in the folded text cut the passage beside the search word (AP-10).\n    var folded = '', from = [], pos = -1, term = '';\n    for (var i = 0; i < text.length;) {\n      var one = String.fromCodePoint(text.codePointAt(i)), part = norm(one).replace(/ς/g, 'σ');\n      for (var j = 0; j < part.length; j += 1) { folded += part.charAt(j); from.push(i); }\n      i += one.length;\n    }\n    terms.forEach(function (word) { var at = folded.indexOf(word.replace(/ς/g, 'σ')); if (at >= 0 && (pos < 0 || at < pos)) { pos = at; term = word; } });\n    if (pos < 0) return String(item.summary || '').slice(0, 180);\n    var start = Math.max(0, from[pos] - 70);\n    var end = Math.min(text.length, (pos + term.length < from.length ? from[pos + term.length] : text.length) + 110);\n    var gap = function (at) { return text.charCodeAt(at) <= 32; };\n    for (var back = 0; start > 0 && !gap(start - 1) && back < 30; back += 1) start -= 1;\n    for (var on = 0; end < text.length && !gap(end) && on < 30; on += 1) end += 1;\n    if (start <= 15) start = 0;\n    if (text.length - end <= 15) end = text.length;\n    return (start > 0 ? '… ' : '') + text.slice(start, end).trim() + (end < text.length ? ' …' : '');\n  }\n\n  // Each search word in the shown text in a <mark>, found as the search finds\n  // it: without case and accents. Text nodes only, never markup (FI-2).\n  // Character by character, a pair of surrogates as one, and a final sigma\n  // as any sigma: the search lowers the whole text, which turns a closing\n  // \u03a3 into \u03c2, and \u03bf\u03c2 or a letter beyond U+FFFF stayed unmarked (PN-6).\n  function marked(node, text, terms) {\n    var folded = '', from = [], to = [];\n    for (var i = 0; i < text.length;) {\n      var one = String.fromCodePoint(text.codePointAt(i));\n      var part = norm(one).replace(/\u03c2/g, '\u03c3');\n      for (var j = 0; j < part.length; j += 1) { folded += part.charAt(j); from.push(i); to.push(i + one.length); }\n      i += one.length;\n    }\n    var ranges = [];\n    terms.forEach(function (term) {\n      term = term.replace(/\u03c2/g, '\u03c3');\n      var at = folded.indexOf(term);\n      while (at >= 0) { ranges.push([from[at], to[at + term.length - 1]]); at = folded.indexOf(term, at + 1); }\n    });\n    ranges.sort(function (a, b) { return a[0] - b[0]; });\n    var pos = 0, merged = [];\n    ranges.forEach(function (range) {\n      var last = merged[merged.length - 1];\n      if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]); else merged.push(range.slice());\n    });\n    merged.forEach(function (range) {\n      if (range[0] > pos) node.appendChild(document.createTextNode(text.slice(pos, range[0])));\n      var mark = document.createElement('mark');\n      mark.textContent = text.slice(range[0], range[1]);\n      node.appendChild(mark);\n      pos = range[1];\n    });\n    if (pos < text.length) node.appendChild(document.createTextNode(text.slice(pos)));\n  }\n\n  function run(query) {\n    var terms = norm(query).split(/\\s+/).filter(function (t) { return t.length >= 2; });\n    results.textContent = '';\n    if (!terms.length) {\n      status.textContent = query.trim() ? JSTEXT_TOOSHORT : '';\n      return;\n    }\n    var hits = [];\n    (entries || []).forEach(function (entry) {\n      var score = 0;\n      for (var i = 0; i < terms.length; i += 1) {\n        var t = terms[i];\n        var s = 0;\n        if (entry.title.indexOf(t) >= 0) s += 4;\n        if (entry.tags.indexOf(t) >= 0) s += 3;\n        if (entry.summary.indexOf(t) >= 0) s += 2;\n        if (entry.text.indexOf(t) >= 0) s += 1;\n        if (!s) { score = 0; break; }\n        score += s;\n      }\n      if (score > 0) hits.push({ entry: entry, score: score });\n    });\n    hits.sort(function (a, b) {\n      if (b.score !== a.score) return b.score - a.score;\n      return String(b.entry.item.date || '').localeCompare(String(a.entry.item.date || ''));\n    });\n    shown = 0;\n    if (!hits.length) { status.textContent = JSTEXT_NONE; return; }\n    showMore(hits, terms, false);\n  }\n\n  // 50 hits at a time; a button below the list shows the next 50.\n  function showMore(hits, terms, focusFirst) {\n    if (moreButton && moreButton.parentNode) moreButton.parentNode.removeChild(moreButton);\n    moreButton = null;\n    var next = hits.slice(shown, shown + PAGE_SIZE);\n    next.forEach(function (hit, index) {\n      var link = renderHit(hit, terms);\n      if (focusFirst && index === 0) link.focus();\n    });\n    shown += next.length;\n    status.textContent = hits.length === 1 ? JSTEXT_ONE : JSTEXT_MANY.replace('{n}', String(hits.length)) + (hits.length > shown ? JSTEXT_LIMIT.replace('{shown}', String(shown)) : '');\n    if (hits.length > shown) {\n      var more = document.createElement('button');\n      more.type = 'button';\n      more.className = 'search-more';\n      more.textContent = JSTEXT_MORE;\n      more.addEventListener('click', function () { showMore(hits, terms, true); });\n      results.appendChild(more);\n      moreButton = more;\n    }\n  }\n\n  function renderHit(hit, terms) {\n      var item = hit.entry.item;\n      var article = document.createElement('article');\n      article.className = 'entry search-hit';\n      var h2 = document.createElement('h2');\n      var link = document.createElement('a');\n      link.href = root + String(item.url || '/').replace(/^\\//, '');\n      link.textContent = item.title || item.url;\n      h2.appendChild(link);\n      article.appendChild(h2);\n      var meta = document.createElement('div');\n      meta.className = 'entry-meta';\n      var kind = document.createElement('span');\n      kind.textContent = item.kind === 'page' ? JSTEXT_PAGE : JSTEXT_POST;\n      meta.appendChild(kind);\n      if (item.display_date) {\n        var when = document.createElement('span');\n        when.textContent = item.display_date;\n        meta.appendChild(when);\n      }\n      article.appendChild(meta);\n      var p = document.createElement('p');\n      // The summary as the lists show it, or the passage with the search word (FI-2).\n      var text = HIT_TEXT === 'summary' && item.summary ? String(item.summary) : excerptFor(item, terms);\n      if (HIGHLIGHT) marked(p, text, terms); else p.textContent = text;\n      article.appendChild(p);\n      results.appendChild(article);\n      return link;\n  }\n\n  function schedule() {\n    if (timer) window.clearTimeout(timer);\n    timer = window.setTimeout(function () {\n      loadIndex().then(function (ready) { if (ready) run(input.value); });\n    }, 140);\n  }\n\n  form.addEventListener('submit', function (ev) {\n    ev.preventDefault();\n    loadIndex().then(function (ready) { if (ready) run(input.value); });\n  });\n  input.addEventListener('input', schedule);\n  input.addEventListener('focus', function () { loadIndex(); }, { once: true });\n\n  try {\n    var q = new URLSearchParams(window.location.search).get('q') || '';\n    if (q) {\n      input.value = q;\n      loadIndex().then(function (ready) { if (ready) run(q); });\n    }\n  } catch (e) {}\n})();\n"
     values = {'JSTEXT_LOADING': pt(config, 'Loading search index …'), 'JSTEXT_LOADFAIL': pt(config, 'The search index could not be loaded.'), 'JSTEXT_TOOSHORT': pt(config, 'Please enter at least two characters.'), 'JSTEXT_ONE': pt(config, '1 result'), 'JSTEXT_MANY': pt(config, '{n} results'), 'JSTEXT_LIMIT': ' ' + pt(config, '{n} results (showing the first {shown})').replace(pt(config, '{n} results'), '').strip(), 'JSTEXT_NONE': pt(config, 'No results.'), 'JSTEXT_MORE': pt(config, 'Show more results'), 'JSTEXT_PAGE': pt(config, 'Page'), 'JSTEXT_POST': pt(config, 'Post')}
     for key, value in values.items():
         script = script.replace(key, json.dumps(value, ensure_ascii=False))
@@ -382,62 +389,23 @@ def _write_paginated(public: Path, base_url: str, renderer, pages: list[list[dic
         write_file(path, renderer(idx, total, page_items, root))
 
 def route_collisions(config: dict[str, Any], posts: list[dict[str, Any]], pages: list[dict[str, Any]]) -> list[str]:
-    from .config import yes
+    from .content import RESERVED_TOP_LEVEL, normalize_public_url
     from .i18n import _
-    from .page_render import home_content, page_rel_url, paginate
-    from .routing import archive_url, category_index_url, category_url, post_index_url, post_url, search_url, tag_index_url, tag_url, used_categories
-    from .taxonomy import posts_in_category, posts_with_tag, public_tag_names
+    from .routing import path_segments
+    from .site_routes import site_routes
     seen: dict[str, str] = {}
     warnings: list[str] = []
-
-    def add(kind: str, url: str, *, allow_reserved: bool=False) -> None:
-        from .content import RESERVED_TOP_LEVEL, normalize_public_url
-        from .i18n import _
-        from .routing import path_segments
+    for kind, key, url in site_routes(config, posts, pages):
         normalized = normalize_public_url(url)
         parts = path_segments(normalized)
         first = unquote(parts[0]).lower() if parts else ''
-        if first and first in RESERVED_TOP_LEVEL and (not allow_reserved):
+        # Only the home page itself may stand at the root of a reserved folder; its further pages may not.
+        if first and first in RESERVED_TOP_LEVEL and key != ('home', 1):
             warnings.append(_('Reserved system path: {url} is used by {kind}.').format(url=normalized, kind=kind))
         if normalized in seen:
             warnings.append(_('URL conflict: {url} is used by {first} and {second}.').format(url=normalized, first=seen[normalized], second=kind))
-            return
+            continue
         seen[normalized] = kind
-
-    def add_following_pages(kind: str, base: str, items: list[dict[str, Any]]) -> None:
-        # A listing writes /seite/2/ (or its chosen word) … below its address. Left out
-        # here, a search or another listing could take such a page over without
-        # a word, and the publishing check called the site ready (W-04).
-        for number in range(2, len(paginate(items, config)) + 1):
-            add(_('{kind}, page {number}').format(kind=kind, number=number), page_rel_url(base, number, config))
-    add(_('Home page'), '/', allow_reserved=True)
-    # Only the newest posts page through; an overview or a page is one start page.
-    if home_content(config, pages)[0] == 'posts':
-        add_following_pages(_('Home page'), '/', posts_shown_on(config, posts, 'home'))
-    if yes(config.get('post_index_enabled')) and post_index_url(config) != '/':
-        add(_('Post index'), post_index_url(config))
-        add_following_pages(_('Post index'), post_index_url(config), posts)
-    if yes(config.get('archive_enabled')):
-        add(_('Archive'), archive_url(config))
-        add_following_pages(_('Archive'), archive_url(config), posts)
-    if yes(config.get('search_enabled')):
-        add(_('Search'), search_url(config))
-    if yes(config.get('tags_enabled')):
-        add(_('Tags'), tag_index_url(config))
-    if yes(config.get('category_enabled')):
-        add(_('Categories'), category_index_url(config))
-    for p in posts:
-        add(_('Post: {title}').format(title=str(p.get('title') or p.get('slug'))), post_url(config, p))
-    if yes(config.get('tags_enabled')):
-        for tag in public_tag_names(posts):
-            add(_('Tag') + ': ' + tag, tag_url(config, tag))
-            add_following_pages(_('Tag') + ': ' + tag, tag_url(config, tag), posts_with_tag(posts, tag))
-    if yes(config.get('category_enabled')):
-        for category in used_categories(posts, config):
-            add(_('Category') + ': ' + str(category), category_url(config, category))
-            add_following_pages(_('Category') + ': ' + str(category), category_url(config, category), posts_in_category(posts, category))
-    for page in pages:
-        add(_('Page: {title}').format(title=str(page.get('title') or page.get('slug'))), f"/{page.get('slug')}/")
     return warnings
 
 def new_route_collisions(project: Path, config: dict[str, Any], before: tuple[list[dict[str, Any]], list[dict[str, Any]]], after: tuple[list[dict[str, Any]], list[dict[str, Any]]], registry_after: list[dict[str, Any]] | None=None, *, config_after: dict[str, Any] | None=None) -> list[str]:
@@ -770,7 +738,7 @@ def _not_found_root(config: dict[str, Any]) -> str:
     base = str(config.get('base_url') or '').strip()
     if not base:
         return ''
-    path = urlparse(base).path or '/'
+    path = url_parts(base).path or '/'
     return path if path.endswith('/') else path + '/'
 
 # Only the attribute itself, not "data-action" or a word in a script; and
@@ -865,7 +833,7 @@ def _build_site_once(project: Path | str) -> dict[str, Any]:
     from .public_render import archive_month_pages, archive_months, render_base
     from .routing import menu_links_not_online
     from .routing import archive_url, category_index_url, category_url, output_file_for_url, post_index_url, post_url, root_for_url, search_url, structure_summary, tag_index_url, tag_url, used_categories, validate_structure_settings
-    from .taxonomy import _list_categories_from_posts, _list_tags_from_posts, config_with_tag_registry, ensure_build_inputs_valid, ensure_state_files_valid_for_build, posts_in_category, posts_with_tag, public_tag_names, read_tag_registry, sync_used_tags_to_registry
+    from .taxonomy import _list_categories_from_posts, _list_tags_from_posts, config_with_tag_registry, ensure_build_inputs_valid, ensure_state_files_valid_for_build, posts_by_tag, posts_in_category, public_tag_names, read_tag_registry, sync_used_tags_to_registry, taxonomy_name_key
     project = project_path(project)
     ensure_state_files_valid_for_build(project)
     config = read_site_config(project)
@@ -927,8 +895,9 @@ def _build_site_once(project: Path | str) -> dict[str, Any]:
         all_tags = public_tag_names(posts)
         if yes(config.get('tags_enabled')):
             write_file(output_file_for_url(public, tag_index_url(config)), render_tag_index_page(project, config, all_tags, posts, root=root_for_url(tag_index_url(config))))
+            by_tag = posts_by_tag(posts)
             for tag in all_tags:
-                tagged = posts_with_tag(posts, tag)
+                tagged = by_tag.get(taxonomy_name_key(tag), [])
                 tag_pages = paginate(tagged, config)
                 _write_paginated(public, tag_url(config, tag), lambda n, total, items, root, tag=tag, tagged=tagged: render_tag_page(project, config, tag, tagged, posts, page_num=n, total_pages=total, page_posts=items, root=root), tag_pages, config)
         categories = used_categories(posts, config)

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Project archive analysis, option mapping, and application."""
 
 from __future__ import annotations
@@ -17,10 +20,11 @@ import zipfile
 
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote
 
 from .defaults import DEFAULT_SITE
 from .domain import safe_urlparse
+from .domain import url_parts
 
 PROJECT_STRUCTURE_KEYS = {'search_noscript_text', 'search_hit_text', 'search_highlight', 'post_url_mode', 'post_section_slug', 'post_section_title', 'post_section_description', 'post_index_enabled', 'category_enabled', 'category_slug', 'category_permalink_fallback', 'show_category', 'tags_enabled', 'tags_slug', 'archive_enabled', 'archive_slug', 'pagination_slug', 'tag_robots', 'category_robots', 'rss_enabled', 'feed_content', 'feed_count', 'title_site_name', 'seo_title_as_is', 'preview_title', 'title_separator', 'search_enabled', 'search_slug', 'search_header_position', 'label_categories', 'label_category', 'label_tags', 'label_tag', 'label_previous_post', 'label_next_post', 'label_related_posts', 'tag_prefix', 'label_count_one', 'label_count'}
 PROJECT_MENU_WIDGET_KEYS = {'menu', 'footer_menu_enabled', 'footer_menu', 'widget_menu', 'widgets'}
@@ -97,7 +101,8 @@ def project_options_clean(options: dict[str, Any] | None=None) -> dict[str, bool
         value = options.get(name, False)
         if isinstance(value, str):
             return value.strip().lower() in {'1', 'true', 'yes', 'ja', 'on'}
-        return bool(value)
+        # Only a true choice counts: a list or an object is no answer (WS-03).
+        return value is True
     return {'settings': yes_opt('settings'), 'structure': yes_opt('structure'), 'menus_widgets': yes_opt('menus_widgets'), 'custom_css': yes_opt('custom_css'), 'custom_html': yes_opt('custom_html')}
 
 PREVIEW_CONFLICT_KEYS = ('conflict', 'reason', 'reserved_system_path', 'suggested_slug')
@@ -133,10 +138,10 @@ def project_preview_for_options(preview: dict[str, Any], project_options: dict[s
     return {**preview, 'items': items, 'conflicts': conflicts, 'summary': {**summary, 'conflicts': len(conflicts), 'new': len(items) - len(conflicts)}}
 
 def analyze_project_import_archive(project: Path | str, archive_path: Path, request: dict[str, str]) -> dict[str, Any]:
-    from .archive_io import _safe_zip
+    from .archive_io import _safe_zip, archive_entry
     from .config import project_path, read_site_config, strict_json_loads
     from .content import content_slug_set, load_pages, load_posts
-    from .domain import import_slug, parse_frontmatter, slugify
+    from .domain import import_slug, slugify
     from .foreign_forms import dates_unreadable, kept_date_notes
     from .i18n import _
     from .import_storage import analyze_werkstatt_archive_media, validate_werkstatt_import_archive
@@ -170,8 +175,7 @@ def analyze_project_import_archive(project: Path | str, archive_path: Path, requ
         seen_all: set[str] = set()
         for item_kind, existing in [('posts', existing_posts), ('pages', existing_pages)]:
             for name in import_project_item_files(zf, item_kind):
-                raw = zf.read(name).decode('utf-8')
-                meta, body = parse_frontmatter(raw)
+                meta, body = archive_entry(zf, name, item_kind == 'posts')
                 if dates_unreadable(meta.get('date')):
                     unreadable[item_kind].append(name)
                 if dates_unreadable(meta.get('modified')):
@@ -263,7 +267,7 @@ def validate_project_import_conflict_plan(project: Path | str, preview: dict[str
 # A target in <…> is one too, as the renderer reads it: left out, a link to
 # a post that came in renamed still led to the other post of the old name (ST-02).
 IMPORT_MARKDOWN_URL_RE = re.compile('(?P<prefix>!?\\[[^\\]]{0,2000}\\]\\(\\s*<?)(?P<url>[^)\\s<>]{1,4000})')
-IMPORT_HTML_URL_RE = re.compile('(?P<prefix>(?<![\\w-])(?:href|src)\\s*=\\s*[\'\\"])(?P<url>[^\'\\"]{1,4000})', re.I)
+IMPORT_HTML_URL_RE = re.compile('(?P<prefix>(?<![\\w-])(?P<attr>href|src|srcset|imagesrcset|content|poster)\\s*=\\s*[\'\\"])(?P<url>[^\'\\"]{1,4000})', re.I)
 IMPORT_CSS_URL_RE = re.compile('(?P<prefix>\\burl\\(\\s*[\'\\"]?)(?P<url>[^)\'\\"\\s]{1,4000})', re.I)
 
 def _import_source_local_path(raw_url: Any, source_base_url: str='') -> tuple[str, Any, bool] | None:
@@ -273,7 +277,7 @@ def _import_source_local_path(raw_url: Any, source_base_url: str='') -> tuple[st
     if not raw:
         return None
     try:
-        parsed = urlparse(raw)
+        parsed = url_parts(raw)
     except ValueError:
         return None
     absolute = bool(parsed.scheme or parsed.netloc)
@@ -311,16 +315,19 @@ def plan_import_tags(existing: list[dict[str, Any]], tags: Any) -> tuple[list[di
     name is that tag and keeps its address here; another one whose slug is
     taken gets one of its own. A match by slug as well gave a tag of another
     name the imported description and sent the imported links to it (PB-2)."""
-    from .domain import slugify
-    from .taxonomy import _unique_taxonomy_slug, taxonomy_name_key
+    from .taxonomy import _clean_tag_registry_items, _unique_taxonomy_slug, taxonomy_name_key
     registry = copy.deepcopy(existing)
+    # Each tag by the address the source gives it, read as the source reads its table: a slug con
+    # (written by 1.0.1 for CON) read as con-tag became the key of the tag that has con-tag there, and
+    # its links went to CON's new address (W-06).
+    source_slugs = {taxonomy_name_key(row['name']): str(row['slug']) for row in _clean_tag_registry_items([tag for tag in tags if isinstance(tag, dict)] if isinstance(tags, list) else [])}
     by_name = {taxonomy_name_key(item.get('name')): item for item in registry}
     used = {str(item.get('slug') or '') for item in registry}
     added = reused = 0
     slugs: dict[str, str] = {}
     for tag in tags if isinstance(tags, list) else []:
         name = str(tag.get('name') or '').strip() if isinstance(tag, dict) else ''
-        slug = slugify(str(tag.get('slug') or name).strip()) if name else ''
+        slug = source_slugs.get(taxonomy_name_key(name), '') if name else ''
         if not slug:
             continue
         current = by_name.get(taxonomy_name_key(name))
@@ -396,7 +403,8 @@ def rewrite_import_url_value(raw_url: Any, path_map: dict[str, str], source_base
         return raw
     path, parsed, absolute = parts
     # With %-escapes the browser reads the same path (ST-02).
-    replacement = path_map.get(path) or path_map.get(unquote(path))
+    # A media address names the file it reads as once decoded (WS-10); a page by its letters as well.
+    replacement = path_map.get(unquote(path)) if path.startswith(('/images/', '/downloads/')) else (path_map.get(path) or path_map.get(unquote(path)))
     if not replacement and path.startswith(('/images/', '/downloads/')):
         # The media selection reads a media address's escapes once; looked up
         # the same way, /images/%61.png finds the imported a.png (N3-03).
@@ -429,8 +437,20 @@ def rewrite_import_text_urls(text: Any, path_map: dict[str, str], source_base_ur
 
     def repl(match: re.Match[str]) -> str:
         return match.group('prefix') + rewrite_import_url_value(match.group('url'), path_map, source_base_url)
-    for pattern in (IMPORT_MARKDOWN_URL_RE, IMPORT_HTML_URL_RE, IMPORT_CSS_URL_RE):
-        source = pattern.sub(repl, source)
+
+    def repl_attribute(match: re.Match[str]) -> str:
+        # An attribute says its address with character references: "&amp;copy;"
+        # is the file "&copy;", and read as written it was left behind while the
+        # file came in renamed (WS-10). A srcset holds one address per candidate.
+        import html
+        value = html.unescape(match.group('url'))
+        if match.group('attr').lower() in ('srcset', 'imagesrcset'):
+            new = ', '.join(' '.join([rewrite_import_url_value(part.split()[0], path_map, source_base_url), *part.split()[1:]]) if part.split() else part for part in value.split(','))
+        else:
+            new = rewrite_import_url_value(value, path_map, source_base_url)
+        return match.group(0) if new == value else match.group('prefix') + html.escape(new, quote=True)
+    for pattern, change in ((IMPORT_MARKDOWN_URL_RE, repl), (IMPORT_HTML_URL_RE, repl_attribute), (IMPORT_CSS_URL_RE, repl)):
+        source = pattern.sub(change, source)
     return source
 
 def _settings_text_reading(key: str, holder: dict[str, Any]) -> Any:
@@ -560,7 +580,8 @@ def _import_local_themes(project: Path, zf: zipfile.ZipFile, imported: dict[str,
         target = root / target_name
         if target.exists():
             same = target.is_dir() and all(((target / name).is_file() and (target / name).read_bytes() == data for name, data in files.items()))
-            same = same and all((path.name in files for path in target.iterdir() if path.is_file()))
+            # Only the files a theme consists of: a .DS_Store of the Finder made the same theme a copy (MAC-1-N2).
+            same = same and all((path.name in files for path in target.iterdir() if path.is_file() and path.name in {'theme.css', 'theme.json'}))
             if same:
                 mapping[source_name] = target_name
                 counts['themes_reused'] += 1
@@ -641,14 +662,14 @@ def apply_project_config_options(project: Path | str, zf: zipfile.ZipFile, optio
 
 def apply_project_import(project: Path | str, token: str, preview: dict[str, Any], folder: Path, archive_path: Path, conflict_strategy: str, conflict_map: dict[str, Any] | None, project_options: dict[str, Any] | None, backup: dict[str, Any] | None=None, progress: Any=None) -> dict[str, Any]:
     from .application import merge_import_tags, project_import_reserved_target, refuse_import_route_conflicts, renamed_media_refs, replace_media_refs, unique_project_import_slug
-    from .archive_io import _safe_zip, atomic_write_text, import_progress, import_write_progress, keep_member_date
+    from .archive_io import _safe_zip, archive_entry, atomic_write_text, import_progress, import_write_progress, keep_member_date
     from .archives import create_backup
     from .config import project_path, read_site_config, strict_json_loads
     from .content import content_slug_set, normalize_public_url
-    from .diagnostics import security_now, security_stamp, unique_report_path
-    from .domain import import_slug, parse_frontmatter, serialize_frontmatter
+    from .diagnostics import security_now
+    from .domain import import_slug, serialize_frontmatter
     from .i18n import _
-    from .import_storage import cleanup_import_preview, import_werkstatt_archive_media, imports_dir, media_link_map, validate_werkstatt_import_archive
+    from .import_storage import finish_import, import_werkstatt_archive_media, media_link_map, validate_werkstatt_import_archive
     from .taxonomy import sync_used_tags_to_registry
     project = project_path(project)
     preview = project_preview_for_options(preview, project_options)
@@ -698,8 +719,7 @@ def apply_project_import(project: Path | str, token: str, preview: dict[str, Any
             return normalize_public_url(post_url(final_config, row))
         for item_kind in ['posts', 'pages']:
             for name in import_project_item_files(zf, item_kind):
-                raw = zf.read(name).decode('utf-8')
-                meta, body = parse_frontmatter(raw)
+                meta, body = archive_entry(zf, name, item_kind == 'posts')
                 title = meta.get('title') or Path(name).stem.replace('-', ' ').title()
                 old_slug = import_slug(meta.get('slug') or Path(name).stem or title)
                 slug = old_slug
@@ -746,6 +766,12 @@ def apply_project_import(project: Path | str, token: str, preview: dict[str, Any
         for old, new in {**aliases, **unpublished, **taxonomy_links}.items():
             path_map.setdefault(old, new)
         transformed_config = rewrite_import_config_urls(imported_config, path_map, source_base_url)
+        # The home page is named by its slug, no address: it follows its page when the import renames it, as it follows a
+        # page renamed in Werkstatt (N2-5). It stayed on the slug, and the target's page of that name became the home page (WN-01).
+        home = str(transformed_config.get('home_page') or '').strip().strip('/')
+        renamed_home = next((plan['slug'] for plan in plans if plan['item_kind'] == 'pages' and plan['old_slug'] == home and plan['slug'] != home), '')
+        if home and renamed_home:
+            transformed_config['home_page'] = renamed_home
         try:
             imported_css = zf.read('static/custom.css').decode('utf-8')
         except KeyError:
@@ -789,9 +815,5 @@ def apply_project_import(project: Path | str, token: str, preview: dict[str, Any
     sync_used_tags_to_registry(project)
     refuse_import_route_conflicts(project, backup)
     report = {'ok': True, 'kind': 'project_import', 'import_kind': 'project', 'applied_at': security_now(), 'source': archive_path.name, 'conflict_strategy': conflict_strategy, 'project_options': project_options_clean(project_options), 'safety_backup': backup.get('file', ''), 'counts': {'imported': imported, 'posts_imported': posts_imported, 'pages_imported': pages_imported, 'skipped': skipped, 'renamed': renamed, 'auto_renamed': auto_renamed, 'manual_renamed': manual_renamed, 'preview_conflicts': len(preview.get('conflicts') or []), 'media_new': media_new, 'media_reused': media_reused, 'media_renamed': media_renamed, 'tags_added': tags_added, 'tags_reused': tags_reused, 'links_rewritten': links_rewritten, 'ignored': 0, **config_counts}, 'message': _('Project import finished. A safety backup was created automatically beforehand. Existing content was not overwritten.'), 'source_format': 'project'}
-    report_path = unique_report_path(imports_dir(project), f'werkstatt-projektimport-{security_stamp()}')
-    atomic_write_text(report_path, json.dumps(report, ensure_ascii=False, indent=2) + '\n')
-    report['report'] = str(report_path)
-    cleanup_import_preview(project, token)
-    return report
+    return finish_import(project, token, report, 'werkstatt-projektimport')
 WORDPRESS_SUPPORTED_TYPES = {'post': 'posts', 'page': 'pages'}

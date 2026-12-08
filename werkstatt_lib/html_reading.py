@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """How a browser reads the markup of a page: which tags it sees, which text
 is no markup, and which elements belong to SVG or MathML. The project check,
 "publish only used media" and the media list read pages through it.

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Fields Werkstatt changes in the head of an entry on its own, line by line.
 
 Some changes write a field into the head of an entry nobody opened: the trash keeps the menu links of an entry
@@ -269,7 +272,7 @@ def head_with_values(raw: str, values: dict[str, Any], spots: Any = None) -> str
     line by line; None where that cannot be done keeping all else of the head."""
     import tomllib
     from .domain import parse_frontmatter, split_tag_values
-    from .foreign_forms import TOML_KEY_RE, head_is_damaged, toml_tables
+    from .foreign_forms import TOML_KEY_RE, head_is_damaged, toml_loads, toml_tables
     from .moved_links import _yaml_takes_a_line
     found = _parts(raw)
     if found is None:
@@ -330,11 +333,11 @@ def head_with_values(raw: str, values: dict[str, Any], spots: Any = None) -> str
         return None
     if toml:
         try:
-            old = tomllib.loads(raw[start:end])
+            old = toml_loads(raw[start:end])
         except tomllib.TOMLDecodeError:
             return result
         try:
-            new = tomllib.loads(inner)
+            new = toml_loads(inner)
         except tomllib.TOMLDecodeError:
             return None
         drop = lambda data: {key: value for key, value in data.items() if (key.lower() not in values or (in_zola and key.lower() == 'tags')) and key != 'taxonomies'}

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Safe ZIP handling and atomic low-level file operations."""
 
 from __future__ import annotations
@@ -154,8 +157,8 @@ def _require_free_space(target: 'Path', needed: int) -> None:
         raise ProjectStateError(_('Not enough free space for this operation: {path} needs about {needed} MB, but only {free} MB are available. Free up space and try again.').format(path=target, needed=required // (1024 * 1024), free=free // (1024 * 1024)))
 
 def keeps_file_date(rel: 'Path') -> bool:
-    """Preserve media sort dates and the date shown for pages without a date in front matter."""
-    return rel.parts[:1] in {('static',), ('pages',)} or rel.parts[:2] in {('trash', 'media'), ('trash', 'pages')}
+    """Preserve media sort dates and the date shown for posts and pages without a date in front matter (WA-05)."""
+    return rel.parts[:1] in {('static',), ('pages',), ('content',)} or rel.parts[:2] in {('trash', 'media'), ('trash', 'pages'), ('trash', 'posts')}
 
 def set_file_date(path: 'Path', stamp: float) -> None:
     """Give a file the date ``stamp``: a page moved into the trash or back keeps the date of its file (AP-61)."""
@@ -194,6 +197,16 @@ def write_with_date(path: 'Path', data: bytes, stamp: float, strict: bool = True
     except (OverflowError, ValueError, OSError) as exc:
         if strict:
             raise OSError(f'the time of {Path(path).name} cannot be set: {exc}') from exc
+
+def archive_entry(zf: 'zipfile.ZipFile', name: str, post: bool) -> tuple[dict[str, str], str]:
+    """The head and text of the entry ``name`` of an archive. A post without a date shows the date of its file
+    (WA-02); that date goes into its head here, before its address is planned: imported, the post kept the
+    address it had (WA-05)."""
+    from .domain import file_modified_timestamp, parse_frontmatter
+    meta, body = parse_frontmatter(zf.read(name).decode('utf-8'))
+    if post and not meta.get('date'):
+        meta['date'] = file_modified_timestamp(zip_member_time(zf.getinfo(name)))
+    return meta, body
 
 def keep_member_date(zf: 'zipfile.ZipFile', name: str, target: 'Path') -> None:
     """A page written from an archive gets the date its file has there: imported, it shows the date it showed

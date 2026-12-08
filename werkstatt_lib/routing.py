@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Public URL structure, route migration, and metadata rendering."""
 
 from __future__ import annotations
@@ -16,10 +19,11 @@ import re
 
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlparse
+from urllib.parse import quote
 
 from .html_reading import html_unescape
 from .domain import safe_urlparse
+from .domain import url_parts
 
 def clean_segment(value: str, fallback: str) -> str:
     from .domain import slugify_optional
@@ -60,10 +64,10 @@ def pretty_href(root: str, url: str) -> str:
     checked = safe_url(raw)
     if checked == '#':
         return '#'
-    if re.match('^(https?:|mailto:|#)', raw, re.I):
+    if re.match('^(https?:|mailto:|tel:|sms:|#)', raw, re.I):
         return checked
     try:
-        parsed = urlparse(raw)
+        parsed = url_parts(raw)
     except Exception:
         return '#'
     path = parsed.path or ''
@@ -101,7 +105,7 @@ _URL_ATTRIBUTES = {'href', 'src', 'action', 'formaction', 'poster', 'xlink:href'
 # The content of a template is markup and moves along.
 _RAW_TEXT_ELEMENTS = {'script', 'style', 'textarea', 'title', 'xmp', 'noembed', 'noframes', 'iframe'}
 
-def relativize_public_html_urls(markup: str, root: str) -> str:
+def relativize_public_html_urls(markup: str, root: str, moved: Any = None) -> str:
     """Keep user-authored local URLs inside a site deployed below a URL prefix.
 
     Navigation and generated assets already use ``root``. Markdown and safe HTML
@@ -116,17 +120,19 @@ def relativize_public_html_urls(markup: str, root: str) -> str:
     attribute (``url()``, ``image-set()`` and ``@import``, read by the CSS
     reader of the build) move with the website's folder like ``src`` does.
     Values are read decoded, a ``&quot;`` or ``&#47;`` as what it stands for,
-    and a ``>`` inside a quoted value ends no tag (N2-9, N3-F, N4-4).
+    and a ``>`` inside a quoted value ends no tag (N2-9, N3-F, N4-4). ``moved(address)`` gives an address its new
+    place, None where it stays: the local 404 page reads its addresses from /site/, by the same rules (NE-04).
     """
     from .check_refs import _META_FILE_FIELDS, json_ld_file_values, srcset_url_spans
     from .html_reading import attribute_unescape, is_json_ld_type
-    from .theme_styles import relativize_css_root_urls
+    from .theme_styles import _css_walk, css_moved_address, relativize_css_root_urls
     markup = str(markup or '')
     # The tag whose attributes are read now: a meta content is an address only for its file fields and refresh.
     current: dict[str, str] = {}
 
-    def href(raw: str) -> str:
-        return local_href(root, attribute_unescape(raw))
+    def to(address: str) -> str | None:
+        return moved(address) if moved else html_unescape(local_href(root, address)) if address.startswith('/') and not address.startswith('//') else None
+    css = (lambda text: _css_walk(text, lambda _kind, raw: css_moved_address(raw, moved))[0]) if moved else (lambda text: relativize_css_root_urls(text, root))
 
     def srcset(value: str, quote: str) -> str:
         # Read decoded, as the browser and the check read it: a &#9; between
@@ -134,22 +140,21 @@ def relativize_public_html_urls(markup: str, root: str) -> str:
         decoded = attribute_unescape(value)
         rewritten = decoded
         for start, end in reversed(srcset_url_spans(decoded)):
-            address = decoded[start:end]
-            if address.startswith('/') and not address.startswith('//'):
-                # The address is decoded already: through href() it was decoded twice, &amp;copy=2 became ©=2 (N6-3).
-                rewritten = rewritten[:start] + html_unescape(local_href(root, address)) + rewritten[end:]
+            # The address is decoded already: through href() it was decoded twice, &amp;copy=2 became ©=2 (N6-3).
+            if (target := to(decoded[start:end])) is not None:
+                rewritten = rewritten[:start] + target + rewritten[end:]
         return value if rewritten == decoded else html.escape(rewritten, quote=False).replace(quote, '&quot;' if quote == '"' else '&#x27;')
 
     def style(value: str, quote: str) -> str:
         decoded = attribute_unescape(value)
-        rewritten = relativize_css_root_urls(decoded, root)
+        rewritten = css(decoded)
         return value if rewritten == decoded else rewritten.replace('&', '&amp;').replace(quote, '&quot;' if quote == '"' else '&#x27;')
 
     def json_ld(block: str) -> str:
         # The file fields of JSON-LD move like og:image; the rest of the block stays as written (R4-B).
         for start, end, value, _field in reversed(json_ld_file_values(block)):
-            if isinstance(value, str) and value.startswith('/') and not value.startswith('//'):
-                block = block[:start] + json.dumps(html_unescape(local_href(root, value)), ensure_ascii=False).replace('</', '<\\/') + block[end:]
+            if isinstance(value, str) and (target := to(value)) is not None:
+                block = block[:start] + json.dumps(target, ensure_ascii=False).replace('</', '<\\/') + block[end:]
         return block
 
     def attribute(match: re.Match) -> str:
@@ -160,9 +165,8 @@ def relativize_public_html_urls(markup: str, root: str) -> str:
             return match.group(0)
         # Decoded by the attribute rule: "/b&uumlcher" is that path, not /bücher (PG-5).
         decoded = attribute_unescape(value)
-        rooted = decoded.startswith('/') and not decoded.startswith('//')
-        if name in _URL_ATTRIBUTES:
-            new = href(value) if rooted else value
+        if name in _URL_ATTRIBUTES and (name != 'data' or current.get('_tag') == 'object'):  # data of an own element is no address (NE-10)
+            new = value if (target := to(decoded)) is None else html.escape(target, quote=True)
         elif name in {'srcset', 'imagesrcset'}:
             new = srcset(value, quote or '"')
         elif name == 'style':
@@ -176,11 +180,12 @@ def relativize_public_html_urls(markup: str, root: str) -> str:
             new = value if inner == decoded else inner.replace('&', '&amp;').replace(quote or '"', '&quot;' if (quote or '"') == '"' else '&#x27;')
         elif name == 'content' and current.get('_tag') == 'meta':
             field = (current.get('property') or current.get('name') or current.get('itemprop') or '').strip().lower()
-            refresh = re.match('(\\s*\\d*(?:\\.\\d*)?\\s*[;,]\\s*url\\s*=\\s*)(/(?!/).*)$', decoded, flags=re.I) if current.get('http-equiv', '').strip().lower() == 'refresh' else None
-            if field in _META_FILE_FIELDS and rooted:
-                new = href(value)
-            elif refresh:
-                new = html.escape(refresh.group(1) + html_unescape(local_href(root, refresh.group(2))), quote=True)
+            # As the browser reads it: a quote opened ends the address, else a ' in it is part of it (NE-08, ND-01).
+            refresh = re.match('(\\s*\\d*(?:\\.\\d*)?\\s*[;,]\\s*url\\s*=\\s*)(?:(["\'])(.*?)(\\2.*|)|(.*))$', decoded, flags=re.I | re.S) if current.get('http-equiv', '').strip().lower() == 'refresh' else None
+            if field in _META_FILE_FIELDS and (target := to(decoded)) is not None:
+                new = html.escape(target, quote=True)
+            elif refresh and (target := to(refresh.group(3) if refresh.group(2) else refresh.group(5))) is not None:
+                new = html.escape(refresh.group(1) + (refresh.group(2) or '') + target + (refresh.group(4) or ''), quote=True)
             else:
                 return match.group(0)
         else:
@@ -211,7 +216,7 @@ def relativize_public_html_urls(markup: str, root: str) -> str:
                 inner = text[done:end]
                 if name.lower() == 'script' and is_json_ld_type(token.group('attrs')):
                     inner = json_ld(inner)
-                out.append(relativize_css_root_urls(inner, root) if name.lower() == 'style' else inner)
+                out.append(css(inner) if name.lower() == 'style' else inner)
                 done = end
         out.append(text[done:])
         return ''.join(out)
@@ -443,7 +448,7 @@ def _internal_menu_url_parts(config: dict[str, Any], raw_url: Any) -> tuple[str,
     if not raw:
         return None
     try:
-        parsed = urlparse(raw)
+        parsed = url_parts(raw)
     except ValueError:
         return None
     base = safe_urlparse(str(config.get('base_url') or '').strip())
@@ -578,107 +583,6 @@ def _menu_insert_index(menu: list[Any], reference: dict[str, Any], placed: list[
     while position < len(menu) and any((menu[position] is other for other in placed)):
         position += 1
     return position
-
-def migrate_structure_menu_links(project: Path | str, old_config: dict[str, Any], new_config: dict[str, Any]) -> bool:
-    """Keep explicit menu targets valid when generated structure URLs change.
-
-    Known post routes are mapped exactly across URL modes. Generated collection
-    namespaces are rewritten by prefix, including pagination/detail links. When a
-    feature is disabled, its now-dead internal menu links are removed. External
-    domains remain untouched; query strings and fragments are preserved.
-    """
-    from .config import project_path, yes
-    from .content import load_posts, normalize_public_url
-    project = project_path(project)
-    exact: dict[str, str | None] = {}
-    prefixes: list[tuple[str, str | None]] = []
-    try:
-        posts = load_posts(project)
-    except Exception:
-        posts = []
-    for post in posts:
-        old_url = normalize_public_url(post_url(old_config, post))
-        new_url = normalize_public_url(post_url(new_config, post))
-        if old_url != new_url:
-            exact[old_url] = new_url
-    old_mode = str(old_config.get('post_url_mode') or 'root')
-    new_mode = str(new_config.get('post_url_mode') or 'root')
-    old_section: str | None = None
-    if old_mode == 'section':
-        old_prefix = old_section = normalize_public_url(f'/{post_section_slug(old_config)}/')
-        if new_mode == 'section':
-            new_prefix = normalize_public_url(f'/{post_section_slug(new_config)}/')
-            if old_prefix != new_prefix:
-                prefixes.append((old_prefix, new_prefix))
-        else:
-            prefixes.append((old_prefix, None))
-        if yes(old_config.get('post_index_enabled')):
-            exact[old_prefix] = post_index_url(new_config) if new_mode == 'section' and yes(new_config.get('post_index_enabled')) else '/'
-    feature_specs = [('category_enabled', category_index_url), ('tags_enabled', tag_index_url), ('archive_enabled', archive_url), ('search_enabled', search_url)]
-    # The post section may share its folder with the archive, tags, categories
-    # or search; addresses there belong to that feature, not to the section.
-    old_feature_paths = [normalize_public_url(url_fn(old_config)) for enabled_key, url_fn in feature_specs if yes(old_config.get(enabled_key))]
-    for enabled_key, url_fn in feature_specs:
-        if not yes(old_config.get(enabled_key)):
-            continue
-        old_prefix = normalize_public_url(url_fn(old_config))
-        if yes(new_config.get(enabled_key)):
-            new_prefix = normalize_public_url(url_fn(new_config))
-            if old_prefix != new_prefix:
-                prefixes.append((old_prefix, new_prefix))
-        else:
-            prefixes.append((old_prefix, None))
-    if yes(old_config.get('rss_enabled')) and (not yes(new_config.get('rss_enabled'))):
-        exact[normalize_public_url(feed_url(old_config))] = None
-    changed = False
-    for menu_key in ('menu', 'footer_menu', 'widget_menu'):
-        items = new_config.get(menu_key)
-        if not isinstance(items, list):
-            continue
-        old_items = old_config.get(menu_key)
-        old_urls = {str(item.get('url') or '').strip() for item in (old_items if isinstance(old_items, list) else []) if isinstance(item, dict)}
-        kept: list[dict[str, Any]] = []
-        for item in items:
-            if not isinstance(item, dict):
-                kept.append(item)
-                continue
-            raw_item_url = str(item.get('url') or '').strip()
-            if raw_item_url not in old_urls:
-                kept.append(item)
-                continue
-            parts = _internal_menu_url_parts(old_config, raw_item_url)
-            if not parts:
-                kept.append(item)
-                continue
-            path, parsed, absolute, prefix = parts
-            unchanged = object()
-            replacement: str | None | object = unchanged
-            if path in exact:
-                replacement = exact[path]
-            else:
-                for old_prefix, new_prefix in prefixes:
-                    if old_prefix == old_section and any(path.startswith(owned) for owned in old_feature_paths):
-                        continue
-                    if any(owned != old_prefix and owned.startswith(old_prefix) and path.startswith(owned) for owned in old_feature_paths):
-                        continue  # a feature further down owns it: a search at /themen/wald/suche/ is no tag page (AP-135)
-                    if path == old_prefix or path.startswith(old_prefix):
-                        if new_prefix is None:
-                            replacement = None
-                        else:
-                            suffix = path[len(old_prefix):]
-                            replacement = normalize_public_url(new_prefix + suffix)
-                        break
-            if replacement is unchanged:
-                kept.append(item)
-                continue
-            changed = True
-            if replacement is None:
-                continue
-            updated = copy.deepcopy(item)
-            updated['url'] = _menu_url_with_path(item.get('url'), parsed, absolute, replacement, prefix)
-            kept.append(updated)
-        new_config[menu_key] = kept
-    return changed
 
 def structure_summary(config: dict[str, Any]) -> list[dict[str, str]]:
     """The addresses the website has, named in the language of the interface (FT-14)."""

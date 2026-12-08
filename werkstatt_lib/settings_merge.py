@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Settings saved from two windows: the entries of a list or a mapping, each for itself."""
 
 from __future__ import annotations
@@ -497,6 +500,7 @@ def _trash_rows(project: Any, strict: bool = False) -> list[dict[str, Any]]:
     from .config import strict_json_loads
     from .content import _read_content_text
     from .domain import parse_frontmatter
+    from .media import is_apple_double
     from .trash import trash_kind_dir
     found: list[dict[str, Any]] = []
 
@@ -516,7 +520,7 @@ def _trash_rows(project: Any, strict: bool = False) -> list[dict[str, Any]]:
     for kind in ('post', 'page'):
         folder = trash_kind_dir(project, kind)
         try:
-            files = sorted(file for file in folder.iterdir() if file.is_file() and not file.is_symlink())
+            files = sorted(file for file in folder.iterdir() if file.is_file() and not file.is_symlink() and not is_apple_double(file))
         except (OSError, ValueError) as exc:
             if strict and folder.exists():
                 _trash_read(folder, lambda: (_ for _ in ()).throw(OSError(str(exc))))
@@ -555,6 +559,7 @@ def empty_trash_seen(project: Any, kind: Any='all', seen: Any=None) -> dict[str,
 
 def _trash_entry_names(project: Any) -> set[tuple[str, str]]:
     """The entries of the trash that hold a page, post, tag, category, menu item or widget, each by kind and name."""
+    from .media import is_apple_double
     from .trash import read_trash_metadata, trash_kind_dir
     try:
         names = {(str(entry.get('kind') or ''), str(entry.get('trash_file') or '')) for entry in read_trash_metadata(project) if isinstance(entry, dict)}
@@ -562,7 +567,7 @@ def _trash_entry_names(project: Any) -> set[tuple[str, str]]:
         names = set()
     for kind in ('post', 'page'):
         try:
-            names.update((kind, file.name) for file in trash_kind_dir(project, kind).iterdir())
+            names.update((kind, file.name) for file in trash_kind_dir(project, kind).iterdir() if not is_apple_double(file))
         except (OSError, ValueError):
             pass
     return names

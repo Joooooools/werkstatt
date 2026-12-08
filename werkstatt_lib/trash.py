@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Trash metadata, restore, purge, and deleted-item workflows."""
 
 from __future__ import annotations
@@ -171,11 +174,12 @@ def write_trash_metadata_text(project: Path | str, text: str) -> None:
     atomic_write_text(trash_metadata_file(project), text)
 
 def _post_taxonomy_paths(project: Path | str, *, include_trashed: bool=False) -> list[Path]:
+    from .media import markdown_files
     from .config import project_path
     project = project_path(project)
-    paths = sorted((project / 'content').glob('*.md'))
+    paths = sorted(markdown_files(project / 'content'))
     if include_trashed:
-        paths.extend(sorted(trash_kind_dir(project, 'post').glob('*.md')))
+        paths.extend(sorted(markdown_files(trash_kind_dir(project, 'post'))))
     return [path for path in paths if not path.is_symlink() and path.is_file()]
 
 def trash_stamp() -> str:
@@ -253,6 +257,13 @@ def _plain_file_name(name: str) -> bool:
     and the text that shows it names it that way too."""
     from .archive_io import _is_windows_reserved_component
     return bool(name) and name not in {'.', '..'} and not any(char in '/\\' or ord(char) < 32 for char in name) and not _is_windows_reserved_component(name)
+
+def media_restore_name(original: str) -> str:
+    """The name a media file comes back from the trash under: its own, or for a
+    name no file may have the cleaned one. Listing and restoring both ask here,
+    so "restorable" says what restoring does (WS-13)."""
+    from .domain import sanitize_filename
+    return original if _plain_file_name(original) else sanitize_filename(original)
 
 def _trash_entry_name(trash_file: Any) -> str:
     """The name of a trash file as the list gave it. Shortened to a portable
@@ -354,7 +365,7 @@ def trash_item_from_file(project: Path | str, kind: str, file: Path) -> dict[str
             folder, subfolders, _stored = _media_trash_parts(trash_file)
             url = '/' + '/'.join([folder, *subfolders, original])
             deleted_at, display_deleted_at = trash_deleted_display(file.name)
-            restorable = folder in {'images', 'downloads'} and _safe_static_media_member(Path('static', folder, *subfolders, sanitize_filename(original)))
+            restorable = folder in {'images', 'downloads'} and _safe_static_media_member(Path('static', folder, *subfolders, media_restore_name(original)))
             result = {'kind': 'media', 'kind_label': 'Media file', 'title': original, 'slug': url, 'url': url, 'media_folder': folder, 'media_kind': 'image' if folder == 'images' else 'download', 'trash_file': trash_file, 'deleted_at': deleted_at, 'display_deleted_at': display_deleted_at or _('unknown'), 'status': '' if restorable else _('File type not allowed'), 'restorable': restorable}
             if not restorable:
                 result['damaged'] = True
@@ -386,6 +397,7 @@ def list_trash(project: Path | str) -> list[dict[str, Any]]:
         return _list_trash_unlocked(project)
 
 def _list_trash_unlocked(project: Path) -> list[dict[str, Any]]:
+    from .media import is_apple_double, markdown_files
     from .i18n import _
     items: list[dict[str, Any]] = []
     trash_dir = project / 'trash'
@@ -393,7 +405,7 @@ def _list_trash_unlocked(project: Path) -> list[dict[str, Any]]:
         folder = trash_dir / folder_name
         if not folder.is_dir():
             continue
-        for file in sorted(folder.glob('*.md')):
+        for file in sorted(markdown_files(folder)):
             item = trash_item_from_file(project, kind, file)
             if item:
                 items.append(item)
@@ -405,6 +417,10 @@ def _list_trash_unlocked(project: Path) -> list[dict[str, Any]]:
         if root.is_symlink() or not root.is_dir():
             continue
         for file in _media_trash_files(root):
+            # Werkstatt names what it puts here by date (TRASH_NAME_RE): a name starting with "." is a file of the
+            # system, ._ of macOS or the .DS_Store of the Finder, which showed as a damaged media file (W112-05).
+            if file.name.startswith('.') or is_apple_double(file):
+                continue
             item = trash_item_from_file(project, 'media', file)
             if item:
                 items.append(item)
@@ -549,6 +565,32 @@ def delete_page(project: Path | str, slug: str) -> bool:
         _portable_note_created(target)
     return True
 
+def restore_trash_item_naming_media(project: Path | str, kind: str, trash_file: str) -> dict[str, Any]:
+    """Restore an entry from the trash; a post or page also names the files it shows that are not there.
+
+    A post deleted, then its picture as unused, then the post taken back: the
+    picture stayed in the trash and nothing said so (W109-05). The files of the
+    entry itself are read, by the rules the media library uses, and held
+    against static/ and the trash: compared across the whole project, a file a
+    second post shows was not named once the first one was back. Reading them
+    is an addition: when it fails, the entry is back all the same, without the note."""
+    from .config import project_path
+    from .media import _collect_used_media, list_media
+    project = project_path(project)
+    item = restore_trash_item(project, kind, trash_file)
+    if kind not in ('post', 'page'):
+        return item
+    try:
+        own = set(_collect_used_media(project, only=(kind, str(item.get('slug') or ''))))
+        present = {str(media.get('url') or '') for media in list_media(project)}
+        trashed = {str(entry.get('url') or '') for entry in list_trash(project) if entry.get('kind') == 'media'}
+    except (OSError, ValueError):
+        return item
+    gone = sorted(own - present)
+    item['media_in_trash'] = [url for url in gone if url in trashed]
+    item['media_missing'] = [url for url in gone if url not in trashed]
+    return item
+
 @_synchronized
 def restore_trash_item(project: Path | str, kind: str, trash_file: str) -> dict[str, Any]:
     from .archive_io import keeps_file_date
@@ -582,7 +624,7 @@ def restore_trash_item(project: Path | str, kind: str, trash_file: str) -> dict[
                 raise ValueError(_('The file is no longer in the trash.'))
             require_contained_path(project, trash_folder, source)
             original = original_trash_name(source.name)
-            safe_original = original if _plain_file_name(original) else sanitize_filename(original)
+            safe_original = media_restore_name(original)
             if folder not in {'images', 'downloads'} or not _safe_static_media_member(Path('static', folder, *subfolders, safe_original)):
                 raise ValueError(_('This media file type may not be restored from the trash.'))
             # Back into the folder it came from, under the same rule as an
@@ -597,7 +639,11 @@ def restore_trash_item(project: Path | str, kind: str, trash_file: str) -> dict[
             shutil.move(str(source), str(target))
             _portable_note_created(target)
             _remove_empty_trash_folders(source.parent, trash_folder)
-        return {'kind': 'media', 'title': original, 'slug': '/' + '/'.join([folder, *subfolders, original])}
+        # Back under another name, it says so: the old name was reported as restored (WS-13).
+        restored = {'kind': 'media', 'title': safe_original, 'slug': '/' + '/'.join([folder, *subfolders, safe_original])}
+        if safe_original != original:
+            restored['renamed_from'] = '/' + '/'.join([folder, *subfolders, original])
+        return restored
     source = trash_kind_dir(project, kind) / _trash_entry_name(trash_file)
     with _build_process_lock(project):
         _recover_project_transactions(project)
@@ -640,7 +686,7 @@ def restore_trash_item(project: Path | str, kind: str, trash_file: str) -> dict[
         # written, so an error leaves the trash as it was.
         rel_target = target.relative_to(project).as_posix()
         if kind == 'post':
-            item = _post_from_file(target, raw=cleaned_raw)
+            item = _post_from_file(target, raw=cleaned_raw, dated=source)  # its address planned with the date it shows (R-01, T-01)
             item.pop('sort_date', None)
             # An address can have been taken while the entry lay here. Saving
             # refuses it, and brought back it would stop the next build.
@@ -721,6 +767,7 @@ def purge_trash_item(project: Path | str, kind: str, trash_file: str) -> bool:
 def empty_trash(project: Path | str, kind: str='all') -> int:
     from .config import project_path
     from .domain import require_contained_path
+    from .media import is_apple_double
     from .i18n import _
     from .locking import _build_process_lock
     from .persistence import _recover_project_transactions
@@ -739,8 +786,9 @@ def empty_trash(project: Path | str, kind: str='all') -> int:
                 folder = trash_kind_dir(project, 'media')
                 require_contained_path(project, folder, folder)
                 for file in _media_trash_files(folder):
+                    # Counted as list_trash shows it: a name with a dot in front is no entry (W112-05, W113-01).
+                    count += 0 if is_apple_double(file) or file.name.startswith('.') else 1
                     file.unlink()
-                    count += 1
                     # Subfolders of a media folder go, the media folder stays.
                     _remove_empty_trash_folders(file.parent, folder / file.relative_to(folder).parts[0])
             elif item_kind in {'post', 'page'}:
@@ -748,8 +796,8 @@ def empty_trash(project: Path | str, kind: str='all') -> int:
                 require_contained_path(project, folder, folder)
                 files = list(folder.glob('*.md'))
                 for file in files:
+                    count += 0 if is_apple_double(file) else 1
                     file.unlink()
-                    count += 1
         metadata_error = _trash_metadata_parse_error(project)
         meta = [] if metadata_error else read_trash_metadata(project)
         if kind == 'all':

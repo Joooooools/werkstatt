@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Ghost export parsing, content conversion, and import application."""
 
 from __future__ import annotations
@@ -329,7 +332,8 @@ def ghost_lexical_to_html(raw: str) -> str:
         if node_type == 'link':
             url = str(node.get('url') or node.get('href') or '').strip()
             return f'<a href="{html.escape(url, quote=True)}">{inner or html.escape(url)}</a>' if url else inner
-        fmt = int(node.get('format') or 0) if str(node.get('format') or '0').isdigit() else 0
+        digits = str(node.get('format') or '0').lstrip('0')  # 0001 is 1 (WA-10)
+        fmt = int(digits or '0') if (digits or '0').isdecimal() and len(digits) < 10 else 0  # ² (WK-005); 4301 digits int() refuses (WK-009)
         if inner.strip():
             if fmt & 16:
                 inner = f'<code>{inner}</code>'
@@ -736,11 +740,11 @@ def apply_ghost_import(project: Path | str, token: str, preview: dict[str, Any],
     from .archives import create_backup
     from .config import project_path, read_site_config
     from .content import content_slug_set, load_pages, load_posts
-    from .diagnostics import security_now, security_stamp, unique_report_path
+    from .diagnostics import security_now
     from .domain import now_timestamp, serialize_frontmatter, slugify
     from .i18n import _
     from .import_project import validate_project_import_conflict_plan
-    from .import_storage import cleanup_import_preview, imports_dir
+    from .import_storage import finish_import
     project = project_path(project)
     import_progress(progress, 'validate', _('Checking conflict resolution …'))
     manual_slugs = validate_project_import_conflict_plan(project, preview, conflict_strategy, conflict_map)
@@ -844,8 +848,4 @@ def apply_ghost_import(project: Path | str, token: str, preview: dict[str, Any],
     ignored_count = len(preview.get('ignored_files') or []) + sum((int(v) for v in ignored_types.values()))
     refuse_import_route_conflicts(project, backup)
     report = {'ok': True, 'kind': 'ghost_import', 'import_kind': 'ghost', 'applied_at': security_now(), 'source': archive_path.name, 'source_file': preview.get('archive_file', ''), 'ghost_source_file': meta.get('source_name', archive_path.name), 'created_at': now_timestamp(), 'conflict_strategy': conflict_strategy, 'safety_backup': backup.get('file', ''), 'backup_before_import': backup.get('file'), 'counts': {'imported': imported, 'posts_imported': posts_imported, 'pages_imported': pages_imported, 'skipped': skipped, 'renamed': renamed, 'auto_renamed': auto_renamed, 'manual_renamed': manual_renamed, 'media_new': media_new, 'media_reused': media_reused, 'media_renamed': media_renamed, 'tags_added': tags_added, 'tags_reused': tags_reused, 'preview_conflicts': len(preview.get('conflicts') or []), 'ignored': ignored_count, 'external_media': external_media, 'missing_media': missing_media + int(preview.get('summary', {}).get('wordpress_missing_uploads') or 0), 'media_affected_items': media_affected_items, 'local_media': local_media_refs, 'internal_links': internal_links, 'unsupported_cards': unsupported_cards, 'unsupported_types': sum((int(v) for v in ignored_types.values()))}, 'message': _('Ghost import finished. A safety backup was created automatically beforehand. Themes, members, newsletter features and Ghost settings were not imported.'), 'source_format': 'ghost', 'skipped_conflicts': skipped_conflicts[:500], 'renamed_slugs': renamed_slugs[:500], 'migration_notes': preview.get('migration_notes') or []}
-    report_path = unique_report_path(imports_dir(project), f'werkstatt-ghost-import-{security_stamp()}')
-    atomic_write_text(report_path, json.dumps(report, ensure_ascii=False, indent=2) + '\n')
-    report['report'] = str(report_path)
-    cleanup_import_preview(project, token)
-    return report
+    return finish_import(project, token, report, 'werkstatt-ghost-import')

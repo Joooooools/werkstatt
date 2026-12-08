@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Public pages, previews, pagination, and collection rendering."""
 
 from __future__ import annotations
@@ -216,13 +219,14 @@ def render_tag_index_page(project: Path | str, config: dict[str, Any], tags: lis
     from .public_render import render_base, site_label, tag_label
     from .routing import tag_index_url, tag_url
     from .domain import alphabet_key
-    from .taxonomy import list_tags, posts_with_tag, taxonomy_name_key
+    from .taxonomy import list_tags, posts_by_tag, taxonomy_name_key
     tag_source = config.get('_public_tag_rows') if '_public_tag_rows' in config else list_tags(project)
     registry = {taxonomy_name_key(t['name']): t for t in tag_source}
     rows: list[dict[str, Any]] = []
+    tagged = posts_by_tag(posts)
     for tag in sorted(tags, key=alphabet_key):
         info = registry.get(taxonomy_name_key(tag), {})
-        count = len(posts_with_tag(posts, tag))
+        count = len(tagged.get(taxonomy_name_key(tag), []))
         rows.append({'label': tag_label(config, info.get('name') or tag), 'url': tag_url(config, tag), 'count_text': count_label(count, config), 'description': info.get('description') or ''})
     title = site_label(config, 'label_tags', 'Tags')
     content = render_term_index(title, '', rows, root, config)
@@ -301,7 +305,7 @@ def post_end_html(config: dict[str, Any], post: dict[str, Any], posts: list[dict
             if score:
                 scored.append((score, str(item.get('date') or ''), item))
         scored.sort(key=lambda row: (row[0], row[1]), reverse=True)
-        count = int(config.get('related_count') or 3) if str(config.get('related_count') or '').isdigit() else 3
+        count = int(config.get('related_count') or 3) if str(config.get('related_count') or '').isdecimal() else 3
         related = [item for _score, _date, item in scored[:max(1, min(10, count))]]
         if related:
             rows = ''.join(f'<li><a href="{local_href(root, post_url(config, item))}">{html.escape(str(item.get("title") or ""))}</a></li>' for item in related)

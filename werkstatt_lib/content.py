@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Posts, pages, public status, and content slug coordination."""
 
 from __future__ import annotations
@@ -5,13 +8,13 @@ from __future__ import annotations
 import copy
 import datetime as _dt
 import hashlib
-import threading as _threading
 import json
 import math
 import re
 from pathlib import Path
 from typing import Any
 
+from .content_cache import _cached_content
 from .locking import _synchronized
 
 def localize_starter_project(project: Path | str, lang: str) -> dict[str, Any]:
@@ -20,14 +23,12 @@ def localize_starter_project(project: Path | str, lang: str) -> dict[str, Any]:
     return {'localized': bool(result.get('changed')), 'language': _starter_language(lang), 'reason': 'localized' if result.get('changed') else 'not_pristine'}
 
 def parse_tags(value: str | list[str]) -> list[str]:
+    """The tags of a file. A character no tags.json holds - "\\u0000" or a lone surrogate, read from an escape -
+    is U+FFFD, as a browser shows it: kept, it made tags.json unreadable and stopped every build (NG-03)."""
     from .domain import split_tag_values
-    if isinstance(value, list):
-        items = value
-    else:
-        return split_tag_values(value)
     tags = []
-    for item in items:
-        tag = str(item).strip()
+    for item in value if isinstance(value, list) else split_tag_values(value):
+        tag = re.sub('[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]', '\ufffd', str(item).strip())
         if tag and tag not in tags:
             tags.append(tag)
     return tags
@@ -43,13 +44,15 @@ def _unreadable_date_value(raw_date: Any) -> str:
 
 def parse_date(value: str) -> _dt.date:
     return parse_datetime(value).date()
-# parse_datetime() answers "unreadable" with exactly this value, so it is the one
-# that means "no date". Treating every earlier moment the same way hid real dates:
-# a post from 1969, or from any day in 1970, showed up without one.
+# parse_datetime() answers "unreadable" with this value. It is a real moment as
+# well: a post written at 1970-01-01 00:00 has that date (WS-02). Whether a date
+# is missing is therefore asked of the text, never of this value; treating every
+# earlier moment as missing hid a post from 1969 or from any day in 1970 (A-05).
 MISSING_DATE = _dt.datetime(1970, 1, 1, 0, 0)
 
 def is_missing_date(value: Any) -> bool:
-    return parse_datetime(str(value or '')) == MISSING_DATE
+    from .foreign_forms import read_datetime_text
+    return read_datetime_text(str(value or '')) is None
 
 def display_date(value: str) -> str:
     if is_missing_date(value):
@@ -100,21 +103,25 @@ def _read_entry(file: Path) -> tuple[str, str]:
     data = file.read_bytes()
     return _decode_content(data), hashlib.sha256(data).hexdigest()
 
-def _post_from_file(file: Path, wpm: int=200, raw: str | None=None) -> dict[str, Any]:
+def _post_from_file(file: Path, wpm: int=200, raw: str | None=None, dated: Path | None=None) -> dict[str, Any]:
     from .config import explicit_yes
     from .defaults import PRIVATE_STATUSES
-    from .domain import normalize_datetime, normalize_loaded_bing_robots, normalize_loaded_optional_robots, normalize_loaded_robots, normalize_loaded_status, now_timestamp, parse_frontmatter, slugify
+    from .domain import file_modified_timestamp, normalize_datetime, normalize_loaded_bing_robots, normalize_loaded_optional_robots, normalize_loaded_robots, normalize_loaded_status, parse_frontmatter, slugify
     from .markdown import missing_media_marker_count
     raw = _read_content_text(file) if raw is None else raw
     meta, body = parse_frontmatter(raw)
     title = meta.get('title') or file.stem.replace('-', ' ').title()
     slug = slugify(meta.get('slug') or file.stem)
-    raw_date = meta.get('date') or now_timestamp()
+    # Without a date the file's own time counts, as for a page: the time of reading moved the post's address from
+    # month to month (WA-02). ``dated``: the file whose time it takes, the trash file of a post not yet back (R-01).
+    raw_date = meta.get('date') or file_modified_timestamp(dated or file)
     date = normalize_datetime(raw_date)
     raw_modified = meta.get('modified') or raw_date
     modified = normalize_datetime(raw_modified, fallback=date)
     status = normalize_loaded_status(meta.get('status'), default='entwurf')
     from .markdown import first_words
+    # The lists show an automatic summary; the editor gets own_summary, the one written. Sent back, the
+    # automatic one was saved as written and kept the old text after the post was corrected (W-03).
     summary = meta.get('summary') or first_words(body, 26)
     category = meta.get('category', '').strip()
     tags = parse_tags(meta.get('tags', ''))
@@ -125,58 +132,10 @@ def _post_from_file(file: Path, wpm: int=200, raw: str | None=None) -> dict[str,
     # An automatic excerpt is made of the body and holds no note of its own.
     missing_media_count = missing_media_marker_count(f"{body}\n\n{meta.get('summary') or ''}")
     needs_review = status in PRIVATE_STATUSES and (explicit_yes(meta.get('needs_review')) or bool(source_status or import_source or missing_media_count))
-    return {'date_unreadable': _unreadable_date_value(raw_date), 'modified_unreadable': _unreadable_date_value(meta.get('modified')), 'title': title, 'date': date, 'modified': modified, 'display_date': display_date(date), 'display_datetime': _shown_timestamp(raw_date, date), 'display_modified': display_date(modified), 'display_modified_datetime': _shown_timestamp(raw_modified, modified), 'sort_date': parse_datetime(date), 'category': category, 'tags': tags, 'status': status, 'summary': summary, 'featured_image': featured_image, 'featured_image_caption': ' '.join(str(meta.get('featured_image_caption') or '').split()), 'image': image, 'image_alt': meta.get('image_alt', '').strip(), 'sort_order': str(meta.get('sort_order') or '').strip(), 'slug': slug, 'body': body, 'file': file.name, 'path': str(file), 'seo_title': meta.get('seo_title', ''), 'meta_description': meta.get('meta_description', ''), 'canonical': meta.get('canonical', ''), 'robots': normalize_loaded_robots(meta.get('robots', 'index,follow'), allow_inherit=True), 'googlebot_robots': normalize_loaded_optional_robots(meta.get('googlebot_robots', 'inherit' if str(meta.get('robots') or '').strip().lower() == 'inherit' else 'off'), allow_inherit=True), 'googlebot_news_robots': normalize_loaded_optional_robots(meta.get('googlebot_news_robots', 'inherit' if str(meta.get('robots') or '').strip().lower() == 'inherit' else 'off'), allow_inherit=True), 'bing_robots': normalize_loaded_bing_robots(meta.get('bing_robots', 'inherit' if str(meta.get('robots') or '').strip().lower() == 'inherit' else 'none'), allow_inherit=True), 'author': meta.get('author', ''), 'source_status': source_status, 'import_source': import_source, 'needs_review': needs_review, 'missing_media': missing_media_count > 0, 'missing_media_count': missing_media_count, 'reading_time': reading_minutes(body, wpm)}
-
-_CONTENT_CACHE: dict[tuple[str, int], tuple[tuple, list[dict[str, Any]]]] = {}
-_CONTENT_CACHE_LOCK = _threading.RLock()
-_CONTENT_CACHE_MAX_FOLDERS = 8
-
-def _content_folder_signature(folder: Path) -> tuple | None:
-    """Identity of every Markdown file in one folder, or None if unreadable.
-
-    A single request answers from these folders several times over - the state
-    projection alone rebuilt every post three times and every page once, and a
-    publish check did it five times. Parsing is what costs; stat'ing is not. The
-    signature covers creation, deletion, rewriting and atomic replacement, so an
-    external editor is picked up just as reliably as Werkstatt's own writes.
-    """
-    import os
-    try:
-        entries = []
-        with os.scandir(folder) as scan:
-            for entry in scan:
-                if not entry.name.endswith('.md'):
-                    continue
-                if not entry.is_file(follow_symlinks=False):
-                    continue
-                info = entry.stat(follow_symlinks=False)
-                entries.append((entry.name, info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino))
-        return tuple(sorted(entries))
-    except OSError:
-        return None
-
-def _detach_content(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Hand out records callers may edit without corrupting the cached ones."""
-    return [{**item, 'tags': list(item.get('tags') or [])} for item in items]
-
-def _cached_content(folder: Path, marker: int, build) -> list[dict[str, Any]]:
-    signature = _content_folder_signature(folder)
-    if signature is None:
-        return build()
-    key = (str(folder), marker)
-    with _CONTENT_CACHE_LOCK:
-        cached = _CONTENT_CACHE.get(key)
-        if cached is not None and cached[0] == signature:
-            return _detach_content(cached[1])
-    items = build()
-    with _CONTENT_CACHE_LOCK:
-        if _content_folder_signature(folder) == signature:
-            if len(_CONTENT_CACHE) >= _CONTENT_CACHE_MAX_FOLDERS and key not in _CONTENT_CACHE:
-                _CONTENT_CACHE.pop(next(iter(_CONTENT_CACHE)), None)
-            _CONTENT_CACHE[key] = (signature, _detach_content(items))
-    return items
+    return {'date_unreadable': _unreadable_date_value(raw_date), 'modified_unreadable': _unreadable_date_value(meta.get('modified')), 'title': title, 'date': date, 'modified': modified, 'display_date': display_date(date), 'display_datetime': _shown_timestamp(raw_date, date), 'display_modified': display_date(modified), 'display_modified_datetime': _shown_timestamp(raw_modified, modified), 'sort_date': parse_datetime(date), 'category': category, 'tags': tags, 'status': status, 'summary': summary, 'own_summary': str(meta.get('summary') or ''), 'featured_image': featured_image, 'featured_image_caption': ' '.join(str(meta.get('featured_image_caption') or '').split()), 'image': image, 'image_alt': meta.get('image_alt', '').strip(), 'sort_order': str(meta.get('sort_order') or '').strip(), 'slug': slug, 'body': body, 'file': file.name, 'path': str(file), 'seo_title': meta.get('seo_title', ''), 'meta_description': meta.get('meta_description', ''), 'canonical': meta.get('canonical', ''), 'robots': normalize_loaded_robots(meta.get('robots', 'index,follow'), allow_inherit=True), 'googlebot_robots': normalize_loaded_optional_robots(meta.get('googlebot_robots', 'inherit' if str(meta.get('robots') or '').strip().lower() == 'inherit' else 'off'), allow_inherit=True), 'googlebot_news_robots': normalize_loaded_optional_robots(meta.get('googlebot_news_robots', 'inherit' if str(meta.get('robots') or '').strip().lower() == 'inherit' else 'off'), allow_inherit=True), 'bing_robots': normalize_loaded_bing_robots(meta.get('bing_robots', 'inherit' if str(meta.get('robots') or '').strip().lower() == 'inherit' else 'none'), allow_inherit=True), 'author': meta.get('author', ''), 'source_status': source_status, 'import_source': import_source, 'needs_review': needs_review, 'missing_media': missing_media_count > 0, 'missing_media_count': missing_media_count, 'reading_time': reading_minutes(body, wpm)}
 
 def load_posts(project: Path | str) -> list[dict[str, Any]]:
+    from .media import markdown_files
     from .config import project_path, read_site_config
     project = project_path(project)
     content_dir = project / 'content'
@@ -186,11 +145,11 @@ def load_posts(project: Path | str) -> list[dict[str, Any]]:
     except Exception:
         wpm = 200
 
-    def build() -> list[dict[str, Any]]:
-        posts = [_post_from_file(file, wpm) for file in content_dir.glob('*.md')]
+    def order(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
         posts.sort(key=lambda p: (p['sort_date'], p['title'].lower()), reverse=True)
         return posts
-    return _cached_content(content_dir, wpm, build)
+    # A folder or a dead link named x.md is no post: the build names it (NE-03).
+    return _cached_content(content_dir, wpm, lambda: [file for file in markdown_files(content_dir) if file.is_file()], lambda file: _post_from_file(file, wpm), order)
 
 def is_future_publication_date(value: Any, *, now: _dt.datetime | None=None) -> bool:
     """True if a post date still lies in the future.
@@ -245,7 +204,7 @@ def _require_unchanged_entry(data: dict[str, Any], original_slug: str, old_file:
     if current != base:
         raise ValueError(_('This entry was changed elsewhere after it was opened here, in another window or another program. Nothing was saved; your text is still in the editor. Copy what you need, open the entry again and add your changes there.'))
 
-def _write_entry_files(project: Path, target: Path, text: str, old: Path | None, site_text: str | None) -> None:
+def _write_entry_files(project: Path, target: Path, text: str, old: Path | None, site_text: str | None, tags_text: str | None = None) -> None:
     """Write a saved post or page; a rename as one crash-safe unit.
 
     A rename writes the new file, removes the old one and moves the menu links
@@ -254,8 +213,15 @@ def _write_entry_files(project: Path, target: Path, text: str, old: Path | None,
     such a change forward on the next start, with an allow-list of its own.
     """
     from .archive_io import atomic_write_text
+    from .archives import require_backup_room
     from .persistence import _commit_taxonomy_operation
     removed = old if old is not None and old.exists() and old != target else None
+    # A saved post or page that lets the project grow past a backup is refused, one that shrinks it never (RN-05, NN-03).
+    changes = {target.relative_to(project).as_posix(): len(text.encode('utf-8')), **({removed.relative_to(project).as_posix(): None} if removed else {})}
+    for name, written in (('site.json', site_text), ('tags.json', tags_text)):
+        if written is not None:
+            changes[name] = len(written.encode('utf-8'))
+    require_backup_room(project, changes)
     if removed is None and site_text is None:
         atomic_write_text(target, text)
         return
@@ -271,14 +237,14 @@ def save_post(project: Path | str, data: dict[str, Any]) -> dict[str, Any]:
     from .defaults import PRIVATE_STATUSES
     from .foreign_forms import kept_unreadable_date
     from .domain import entry_slug
-    from .domain import clean_bing_robots, clean_optional_robots, clean_robots, clean_status, join_tag_values, normalize_datetime, normalize_user_datetime, now_timestamp, parse_frontmatter, parse_tags_strict, require_contained_path, require_http_url_or_empty, require_mapping, require_optional_boolish, require_public_asset_url_or_empty, require_string_field, serialize_frontmatter, slugify
+    from .domain import clean_bing_robots, clean_optional_robots, clean_robots, clean_status, file_modified_timestamp, join_tag_values, normalize_datetime, normalize_user_datetime, now_timestamp, parse_frontmatter, parse_tags_strict, require_contained_path, require_http_url_or_empty, require_mapping, require_optional_boolish, require_public_asset_url_or_empty, require_string_field, serialize_frontmatter, slugify
     from .i18n import _
     from .locking import _build_process_lock
     from .markdown import missing_media_marker_count
     from .moved_links import links_left_behind
     from .persistence import _recover_project_transactions
     from .routing import post_url
-    from .taxonomy import canonical_tag_names, ensure_state_files_valid_for_mutation, sync_used_tags_to_registry
+    from .taxonomy import _tag_registry_text, canonical_tag_names, ensure_state_files_valid_for_mutation, sync_used_tags_to_registry, synced_tag_registry
     from .archive_io import _restore_file_snapshot, _snapshot_files
     data = require_mapping(data, _('Post data'))
     require_optional_boolish(data, 'editing_existing')
@@ -299,14 +265,13 @@ def save_post(project: Path | str, data: dict[str, Any]) -> dict[str, Any]:
     if category:
         require_portable_slug(slugify(category), _('Category'))
     tags = parse_tags_strict(data.get('tags') or '')
-    body = require_string_field(data, 'body', _('Content'), default='', max_length=2000000).strip('\n')
+    body = require_string_field(data, 'body', _('Content'), default='', max_length=16 * 1024 * 1024).strip('\n')  # checked below (WS-001)
     robots_value = clean_robots(data.get('robots'), allow_inherit=True)
-    crawler_default = 'inherit' if robots_value == 'inherit' else 'off'
-    bing_default = 'inherit' if robots_value == 'inherit' else 'none'
+    crawler_default, bing_default = ('inherit', 'inherit') if robots_value == 'inherit' else ('off', 'none')
     with _build_process_lock(project):
         _recover_project_transactions(project)
         ensure_state_files_valid_for_mutation(project)
-        old_meta: dict[str, str] = {}
+        old_meta, _old_body = {}, ''
         old_file = _content_file_for_slug(project, 'posts', original_slug) if original_slug else None
         if original_slug and old_file is None:
             raise ValueError(_('The original post was not found. Please reload the list and try again.'))
@@ -320,8 +285,8 @@ def save_post(project: Path | str, data: dict[str, Any]) -> dict[str, Any]:
             except Exception:
                 old_meta = {}
         date = kept_unreadable_date(data.get('date'), old_meta.get('date')) or date
-        for _key, _label, _limit in (('title', _('Title'), 300), ('summary', _('Summary'), 2000)):
-            require_string_field({_key: title if _key == 'title' else summary}, _key, _label, max_length=_limit, kept=old_meta.get(_key))
+        for _key, _label, _limit in (('title', _('Title'), 300), ('summary', _('Summary'), 2000), ('body', _('Content'), 2000000)):  # a text imported longer stays savable (WS-001)
+            require_string_field({'title': title, 'summary': summary, 'body': body}, _key, _label, max_length=_limit, kept=_old_body if _key == 'body' else old_meta.get(_key))
         # A tag has one identity project-wide, so a second spelling of a known
         # tag is stored as that tag rather than beside it. Keeping both made the
         # registry show one tag while the build saw two, and both claimed the
@@ -368,10 +333,11 @@ def save_post(project: Path | str, data: dict[str, Any]) -> dict[str, Any]:
             site_text = moved = None
             if original_slug:
                 config = read_site_config(project)
-                old_post = {'slug': slugify(str(old_meta.get('slug') or '') or original_slug), 'date': normalize_datetime(str(old_meta.get('date') or ''), fallback=date), 'category': str(old_meta.get('category') or '').strip()}
+                old_post = {'slug': slugify(str(old_meta.get('slug') or '') or original_slug), 'date': normalize_datetime(str(old_meta.get('date') or '') or file_modified_timestamp(old_file), fallback=date), 'category': str(old_meta.get('category') or '').strip()}  # without a date, that of its file (NE-01)
                 moved = (post_url(config, old_post), post_url(config, {'slug': slug, 'date': date, 'category': category}))
                 site_text = _rewrite_menu_references_for_path(project, *moved, write=False)
-            _write_entry_files(project, target, serialize_frontmatter(meta, body), old, site_text)
+            # The tags new to the registry count too: it grows after the post is written (T-04, D-03).
+            _write_entry_files(project, target, serialize_frontmatter(meta, body), old, site_text, _tag_registry_text(project, synced_tag_registry(project, tags, posts=())))
             sync_used_tags_to_registry(project)
             # Texts that still link to the old address are named, not changed (TP-4).
             return links_left_behind(project, get_post(project, slug, saved=True) or {'slug': slug, 'title': title}, moved)
@@ -464,8 +430,8 @@ def delete_post(project: Path | str, slug: str) -> bool:
             trash_raw = head_with_fields(original_raw, {'trash_menu_references': json.dumps(references, ensure_ascii=False, separators=(',', ':')),  # line by line (AP-74)
                                                         'trash_public_url': old_public_url, 'trash_base_url': str(config.get('base_url') or '')}, file.name)
             files['site.json'] = _compute_site_document(project, config_without_links)
-        files[target.relative_to(project).as_posix()] = trash_raw
-        _commit_taxonomy_operation(project, files, [file.relative_to(project).as_posix()], op='delete')
+        files[target.relative_to(project).as_posix()] = trash_raw  # with the date of its file, as a page (WA-05)
+        _commit_taxonomy_operation(project, files, [file.relative_to(project).as_posix()], op='delete', dates={target.relative_to(project).as_posix(): file.stat().st_mtime})
         _portable_note_created(target)
     return True
 
@@ -525,20 +491,20 @@ def _page_from_file(file: Path, raw: str | None=None) -> dict[str, Any]:
     return {'date_unreadable': _unreadable_date_value(raw_date), 'modified_unreadable': _unreadable_date_value(meta.get('modified')), 'title': title, 'slug': slug, 'date': date, 'modified': modified, 'display_date': display_date(date), 'display_datetime': _shown_timestamp(raw_date, date), 'display_modified': display_date(modified), 'display_modified_datetime': _shown_timestamp(raw_modified, modified), 'status': status, 'summary': summary, 'image': meta.get('image', ''), 'image_alt': meta.get('image_alt', '').strip(), 'body': body, 'file': file.name, 'path': str(file), 'seo_title': meta.get('seo_title', ''), 'meta_description': meta.get('meta_description', ''), 'canonical': meta.get('canonical', ''), 'robots': normalize_loaded_robots(meta.get('robots', 'index,follow'), allow_inherit=True), 'googlebot_robots': normalize_loaded_optional_robots(meta.get('googlebot_robots', 'inherit' if str(meta.get('robots') or '').strip().lower() == 'inherit' else 'off'), allow_inherit=True), 'googlebot_news_robots': normalize_loaded_optional_robots(meta.get('googlebot_news_robots', 'inherit' if str(meta.get('robots') or '').strip().lower() == 'inherit' else 'off'), allow_inherit=True), 'bing_robots': normalize_loaded_bing_robots(meta.get('bing_robots', 'inherit' if str(meta.get('robots') or '').strip().lower() == 'inherit' else 'none'), allow_inherit=True), 'show_in_menu': meta.get('show_in_menu', 'no'), 'menu_label': meta.get('menu_label', title), 'sort_order': meta.get('sort_order', '100'), 'source_status': source_status, 'import_source': import_source, 'needs_review': needs_review, 'missing_media': missing_media_count > 0, 'missing_media_count': missing_media_count}
 
 def load_pages(project: Path | str) -> list[dict[str, Any]]:
+    from .media import markdown_files
     folder = pages_dir(project)
 
-    def build() -> list[dict[str, Any]]:
-        pages = [_page_from_file(file) for file in folder.glob('*.md')]
+    def key(p: dict[str, Any]) -> tuple[int, str]:
+        try:
+            order = int(p.get('sort_order') or 100)
+        except Exception:
+            order = 100
+        return (order, p.get('title', '').lower())
 
-        def key(p: dict[str, Any]) -> tuple[int, str]:
-            try:
-                order = int(p.get('sort_order') or 100)
-            except Exception:
-                order = 100
-            return (order, p.get('title', '').lower())
+    def order(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         pages.sort(key=key)
         return pages
-    return _cached_content(folder, 0, build)
+    return _cached_content(folder, 0, lambda: [file for file in markdown_files(folder) if file.is_file()], _page_from_file, order)  # as posts (NE-03)
 
 def public_pages(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     from .defaults import PRIVATE_STATUSES
@@ -887,6 +853,21 @@ def _rewrite_menu_references_for_path(project: Path | str, old_path: str, new_pa
         write_site_config(project, config)
     return changed
 
+MENU_LABEL_MAX_LENGTH = 200
+
+def page_menu_label(data: dict[str, Any], title: str, kept: Any=None) -> str:
+    """The menu label of a page: as typed, or made of its title. A title may
+    have 300 characters, a label 200; the label the editor fills in from a long
+    title refused the page, its menu link switched off or not (W-04). Made of
+    the title, it takes the first 200."""
+    from .domain import require_string_field
+    from .i18n import _
+    automatic = title[:MENU_LABEL_MAX_LENGTH]
+    sent = data.get('menu_label')
+    if sent is None or (isinstance(sent, str) and sent.replace('\x00', '').replace('\r', '').strip() in ('', title.strip())):
+        return automatic
+    return require_string_field(data, 'menu_label', _('Menu label'), default='', max_length=MENU_LABEL_MAX_LENGTH, kept=kept) or automatic
+
 @_synchronized
 def save_page(project: Path | str, data: dict[str, Any]) -> dict[str, Any]:
     from .archive_io import require_portable_slug
@@ -910,7 +891,7 @@ def save_page(project: Path | str, data: dict[str, Any]) -> dict[str, Any]:
     slug = require_portable_slug(entry_slug(require_string_field(data, 'slug', 'Slug', default='', max_length=160), title), _('Page slug'))
     original_slug = slugify(require_string_field(data, 'original_slug', _('Original slug'), default='', max_length=160)) if is_editing_existing(data) else ''
     status = clean_status(data.get('status'), 'entwurf')
-    body = require_string_field(data, 'body', _('Content'), default='', max_length=2000000).strip('\n')
+    body = require_string_field(data, 'body', _('Content'), default='', max_length=16 * 1024 * 1024).strip('\n')  # checked below (WS-001)
     show_in_menu = require_string_field(data, 'show_in_menu', _('Menu display'), default='no', max_length=20).lower()
     if show_in_menu not in {'yes', 'no', 'ja', 'nein', 'true', 'false', '1', '0'}:
         raise ValueError(_('Menu visibility must be yes/no.'))
@@ -918,12 +899,11 @@ def save_page(project: Path | str, data: dict[str, Any]) -> dict[str, Any]:
     if not re.match('^-?\\d{1,6}$', sort_order):
         raise ValueError(_('Sort order must be a number.'))
     robots_value = clean_robots(data.get('robots'), allow_inherit=True)
-    crawler_default = 'inherit' if robots_value == 'inherit' else 'off'
-    bing_default = 'inherit' if robots_value == 'inherit' else 'none'
+    crawler_default, bing_default = ('inherit', 'inherit') if robots_value == 'inherit' else ('off', 'none')
     with _build_process_lock(project):
         _recover_project_transactions(project)
         ensure_state_files_valid_for_mutation(project)
-        old_meta: dict[str, str] = {}
+        old_meta, _old_body = {}, ''
         old_file = _content_file_for_slug(project, 'pages', original_slug) if original_slug else None
         if original_slug and old_file is None:
             raise ValueError(_('The original page was not found. Please reload the list and try again.'))
@@ -938,8 +918,9 @@ def save_page(project: Path | str, data: dict[str, Any]) -> dict[str, Any]:
                 old_meta = {}
         date = kept_unreadable_date(data.get('date'), old_meta.get('date')) or normalize_user_datetime(data.get('date'), field=_('Date'), fallback=old_meta.get('date') or now_timestamp())
         modified = now_timestamp()
-        require_string_field({'title': title}, 'title', _('Title'), max_length=300, kept=old_meta.get('title'))
-        meta = {'title': title, 'date': date, 'modified': modified, 'slug': slug, 'status': status, 'summary': require_string_field(data, 'summary', _('Summary'), default='', max_length=2000, kept=old_meta.get('summary')), 'image': require_public_asset_url_or_empty(require_string_field(data, 'image', _('Image'), default='', max_length=2048), _('Image')), 'seo_title': require_string_field(data, 'seo_title', _('SEO title'), default='', max_length=300, kept=old_meta.get('seo_title')), 'meta_description': require_string_field(data, 'meta_description', _('Meta description'), default='', max_length=1000, kept=old_meta.get('meta_description')), 'canonical': require_http_url_or_empty(data.get('canonical'), _('Canonical URL')), 'robots': robots_value, 'googlebot_robots': clean_optional_robots(data.get('googlebot_robots', crawler_default), allow_inherit=True), 'googlebot_news_robots': clean_optional_robots(data.get('googlebot_news_robots', crawler_default), allow_inherit=True), 'bing_robots': clean_bing_robots(data.get('bing_robots', bing_default), allow_inherit=True), 'show_in_menu': 'yes' if show_in_menu in {'yes', 'ja', 'true', '1'} else 'no', 'menu_label': require_string_field(data, 'menu_label', _('Menu label'), default=title, max_length=200) or title, 'sort_order': sort_order}
+        for _key, _label, _limit in (('title', _('Title'), 300), ('body', _('Content'), 2000000)):  # a text imported longer stays savable (WS-001)
+            require_string_field({'title': title, 'body': body}, _key, _label, max_length=_limit, kept=_old_body if _key == 'body' else old_meta.get(_key))
+        meta = {'title': title, 'date': date, 'modified': modified, 'slug': slug, 'status': status, 'summary': require_string_field(data, 'summary', _('Summary'), default='', max_length=2000, kept=old_meta.get('summary')), 'image': require_public_asset_url_or_empty(require_string_field(data, 'image', _('Image'), default='', max_length=2048), _('Image')), 'seo_title': require_string_field(data, 'seo_title', _('SEO title'), default='', max_length=300, kept=old_meta.get('seo_title')), 'meta_description': require_string_field(data, 'meta_description', _('Meta description'), default='', max_length=1000, kept=old_meta.get('meta_description')), 'canonical': require_http_url_or_empty(data.get('canonical'), _('Canonical URL')), 'robots': robots_value, 'googlebot_robots': clean_optional_robots(data.get('googlebot_robots', crawler_default), allow_inherit=True), 'googlebot_news_robots': clean_optional_robots(data.get('googlebot_news_robots', crawler_default), allow_inherit=True), 'bing_robots': clean_bing_robots(data.get('bing_robots', bing_default), allow_inherit=True), 'show_in_menu': 'yes' if show_in_menu in {'yes', 'ja', 'true', '1'} else 'no', 'menu_label': page_menu_label(data, title, old_meta.get('menu_label')), 'sort_order': sort_order}
         # Like the author: an alt text not sent along stays as it was.
         alt_source = data if 'image_alt' in data else {'image_alt': old_meta.get('image_alt', '')}
         image_alt = require_string_field(alt_source, 'image_alt', _('Alt text of the preview image'), default='', max_length=500, kept=old_meta.get('image_alt')).strip()

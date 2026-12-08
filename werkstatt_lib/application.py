@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """High-level import orchestration and project reset use cases."""
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ from urllib.parse import unquote
 
 from .domain import safe_urlparse
 from .locking import _synchronized
-from .import_rollback import _rollback_import_from_backup
+from .import_rollback import _rollback_import_from_backup, drop_previews_set_aside, drop_public_set_aside, set_public_aside, undone_unless_finished
 
 def analyze_import_archive(project: Path | str, archive_path: Path, kind: str, progress: Any=None) -> dict[str, Any]:
     from .archive_io import import_progress
@@ -63,7 +66,7 @@ def prepare_import(project: Path | str, data: 'bytes | bytearray | str | os.Path
     elif request['source'] == 'ghost':
         if suffix not in {'.json', '.zip'}:
             raise ValueError(_('Please choose a Ghost export JSON file or a ZIP file containing Ghost JSON.'))
-    elif not safe_name.endswith('.zip'):
+    elif suffix != '.zip':
         raise ValueError(_('Please choose a ZIP file.'))
     cleanup_stale_import_previews(project)
     token = import_token()
@@ -352,10 +355,13 @@ def replace_media_refs(text: str, media_map: dict[str, str], own_base_urls: Any=
     # at delimiters like ")", quotes, whitespace, "?" or "#", never in the
     # middle of a file name.
     alternation = '|'.join(re.escape(old) for old in sorted(media_map, key=len, reverse=True))
+    # Written without its slash, downloads/a.txt, as the start page reads it: it is the file too, and kept its old
+    # name, the file of that name the project had before (WK-04).
+    relative = '|'.join(re.escape(old.lstrip('/')) for old in sorted(media_map, key=len, reverse=True))
     # A path with %-escapes, /%69mages/a.png, names the same file for the
     # browser and the build. Left as it was, the post showed the other file of
     # that name after its own came in renamed (ST-02).
-    pattern = re.compile(f'(?:{alternation})(?![\\w.%~+-])|(?<!/)/(?!/)[^\\s"\'<>()?#\\\\]*%[0-9A-Fa-f]{{2}}[^\\s"\'<>()?#\\\\]*')
+    pattern = re.compile(f'(?:{alternation}|(?<![\\w./%~+-])(?:{relative}))(?![\\w.%~+-])|(?<!/)/(?!/)[^\\s"\'<>()?#\\\\]*%[0-9A-Fa-f]{{2}}[^\\s"\'<>()?#\\\\]*')
 
     def replace(match: re.Match[str]) -> str:
         start = match.start()
@@ -376,9 +382,15 @@ def replace_media_refs(text: str, media_map: dict[str, str], own_base_urls: Any=
         # stylesheet under assets/ kept the old name of a renamed file (TP-3).
         if before and not re.fullmatch('\\.{1,2}(?:/\\.{1,2})*', before) and not _is_own_address(before, own):
             return match.group(0)
-        if match.group(0) in media_map:
-            return media_map[match.group(0)]
-        return media_map.get(posixpath.normpath(unquote(match.group(0))), match.group(0))
+        # The file an address names is what it reads as once decoded, as for the
+        # browser and the build; looked up by its letters first, the address of
+        # "a b.png" found "a%20b.png" (WS-10).
+        slash = '' if match.group(0).startswith('/') else '/'
+        target = media_map.get(posixpath.normpath(unquote(slash + match.group(0))))
+        if target is None:
+            return match.group(0)
+        from .media import media_href
+        return media_href(target)[len(slash):]
     return pattern.sub(replace, text)
 
 def renamed_media_refs(output: str, body: str, media_map: dict[str, str], own_base_urls: Any=()) -> str:
@@ -426,13 +438,20 @@ def merge_import_tags(project: Path | str, tags: list[dict[str, Any]]) -> tuple[
 def import_route_conflicts(project: Path) -> list[list[str]]:
     """What the build stops at - or will, on the day of a scheduled post - and what lies on a system path,
     where no post can be saved (ES-8)."""
+    from .archive_io import _is_windows_reserved_component
     from .config import read_site_config
     from .content import load_pages, load_posts, public_pages, public_posts
-    from .routing import posts_on_system_paths
+    from .domain import slugify
+    from .i18n import _
+    from .routing import posts_on_system_paths, used_categories
     from .site_build import route_collisions
     from .taxonomy import config_with_tag_registry
     config, posts = read_site_config(project), load_posts(project)
-    return [route_collisions(config_with_tag_registry(config, project), public_posts(posts, later=True), public_pages(load_pages(project))), posts_on_system_paths(config, posts)]
+    public = public_posts(posts, later=True)
+    # A category CON is refused where it is typed (D3); brought in by an import, it stopped every build after it.
+    reserved = [_('{label} uses a filename reserved on Windows: {slug}').format(label=_('Category'), slug=slugify(category))
+                for category in used_categories(public, config) if _is_windows_reserved_component(slugify(category))]
+    return [route_collisions(config_with_tag_registry(config, project), public, public_pages(load_pages(project))) + reserved, posts_on_system_paths(config, posts)]
 
 def refuse_import_route_conflicts(project: Path, backup: Any, imported: bool=True) -> None:
     """Refuse an import that leaves two pages with one address (ES-8): a category of the file beside a
@@ -529,7 +548,7 @@ def apply_import(project: Path | str, token: str, conflict_strategy: str='skip',
     from .config import project_path, strict_json_loads
     from .domain import sanitize_filename
     from .i18n import _
-    from .import_storage import imports_dir
+    from .import_storage import imports_dir, record_import
     from .locking import _build_process_lock
     from .persistence import _recover_project_transactions
     project = project_path(project)
@@ -554,28 +573,31 @@ def apply_import(project: Path | str, token: str, conflict_strategy: str='skip',
         reason = {'project': 'before_project_import', 'wordpress': 'before_wordpress_import', 'ghost': 'before_ghost_import'}.get(str(preview.get('kind') or ''), 'before_import')
         import_progress(progress, 'backup', _('Creating safety backup …'))
         backup = {**create_backup(project, reason), 'route_conflicts': import_route_conflicts(project)}
-        try:
-            return _apply_import_unchecked(project, clean_token, conflict_strategy, conflict_map, project_options, progress=progress, backup=backup)
-        except BaseException as exc:
+        with undone_unless_finished(project, str(backup.get('file') or ''), preview=clean_token):
             try:
-                _rollback_import_from_backup(project, str(backup.get('file') or ''))
-            except Exception as rollback_exc:
-                raise ProjectStateError(_('The import failed and the automatic rollback could not be completed: {error}').format(error=rollback_exc)) from exc
-            raise
+                report = record_import(project, clean_token, _apply_import_unchecked(project, clean_token, conflict_strategy, conflict_map, project_options, progress=progress, backup=backup))
+            except BaseException as exc:
+                try:
+                    _rollback_import_from_backup(project, str(backup.get('file') or ''))
+                except Exception as rollback_exc:
+                    raise ProjectStateError(_('The import failed and the automatic rollback could not be completed: {error}').format(error=rollback_exc)) from exc
+                raise
+        drop_previews_set_aside(project)
+        return report
 
 def _apply_import_unchecked(project: Path | str, token: str, conflict_strategy: str='skip', conflict_map: dict[str, Any] | None=None, project_options: dict[str, Any] | None=None, progress: Any=None, backup: dict[str, Any] | None=None) -> dict[str, Any]:
-    from .archive_io import _safe_zip, _zip_text_member_size_ok, atomic_write_text, import_progress, import_write_progress, keep_member_date
+    from .archive_io import _safe_zip, _zip_text_member_size_ok, archive_entry, atomic_write_text, import_progress, import_write_progress, keep_member_date
     from .archives import create_backup
     from .config import project_path, read_site_config, strict_json_loads
     from .content import content_slug_set, normalize_public_url
-    from .diagnostics import security_now, security_stamp, unique_report_path
-    from .domain import import_slug, normalize_import_datetime, parse_frontmatter, sanitize_filename, serialize_frontmatter, slugify, now_timestamp
-    from .foreign_forms import dates_unreadable
+    from .diagnostics import security_now
+    from .domain import import_slug, normalize_import_datetime, sanitize_filename, serialize_frontmatter, slugify, now_timestamp
+    from .foreign_forms import dates_unreadable, foreign_head
     from .ghost import apply_ghost_import
     from .i18n import _
     from .import_markdown import link_imported_markdown_documents, mark_unimported_markdown_media, markdown_body_without_title, markdown_title_id, markdown_tags_from_meta, markdown_title_from
     from .import_project import _existing_content_target_by_slug, apply_project_import, archive_import_tags, import_tag_link_map, rewrite_import_config_urls, rewrite_import_text_urls, shown_media_renames, was_public_at_source
-    from .import_storage import IMPORT_KIND_INFO, archive_media_refs, archive_source_config, cleanup_import_preview, import_item_files, import_werkstatt_archive_media, imports_dir, media_link_map, safe_plain_import_infos, validate_werkstatt_import_archive
+    from .import_storage import archive_media_refs, archive_source_config, finish_import, import_item_files, IMPORT_KIND_INFO, import_werkstatt_archive_media, imports_dir, media_link_map, safe_plain_import_infos, validate_werkstatt_import_archive
     from .routing import post_url
     from .wordpress_apply import apply_wordpress_import
     project = project_path(project)
@@ -643,7 +665,7 @@ def _apply_import_unchecked(project: Path | str, token: str, conflict_strategy: 
                 import_write_progress(progress, row_index, len(rows), name)
                 _zip_text_member_size_ok(zf, name)
                 raw = zf.read(name).decode('utf-8-sig')
-                meta, body = parse_frontmatter(raw)
+                meta, body = foreign_head(raw, name)[:2]  # read as the preview read it
                 title = markdown_title_from(meta, body, name)
                 title_ids[name] = markdown_title_id(meta, body)
                 body = markdown_body_without_title(meta, body)
@@ -731,8 +753,7 @@ def _apply_import_unchecked(project: Path | str, token: str, conflict_strategy: 
             unpublished: dict[str, str] = {}
             skipped_posts: list[dict[str, Any]] = []
             for name in import_item_files(zf, kind):
-                raw = zf.read(name).decode('utf-8')
-                meta, body = parse_frontmatter(raw)
+                meta, body = archive_entry(zf, name, kind == 'posts')
                 title = meta.get('title') or Path(name).stem.replace('-', ' ').title()
                 old_slug = import_slug(meta.get('slug') or Path(name).stem or title)
                 slug = old_slug
@@ -816,17 +837,13 @@ def _apply_import_unchecked(project: Path | str, token: str, conflict_strategy: 
                 tags_added, tags_reused = merge_import_tags(project, imported_tags)
     refuse_import_route_conflicts(project, backup)
     report = {'ok': True, 'kind': 'import', 'import_kind': kind, 'applied_at': security_now(), 'source': archive_path.name, 'conflict_strategy': conflict_strategy, 'safety_backup': backup.get('file', ''), 'counts': {'imported': imported, 'posts_imported': imported if kind == 'posts' else 0, 'pages_imported': imported if kind == 'pages' else 0, 'skipped': skipped, 'renamed': renamed, 'auto_renamed': auto_renamed, 'manual_renamed': manual_renamed, 'preview_conflicts': len(preview.get('conflicts') or []), 'media_new': media_new, 'media_reused': media_reused, 'media_renamed': media_renamed, 'tags_added': tags_added, 'tags_reused': tags_reused, 'media_marked': media_marked, 'links_rewritten': links_rewritten, 'ignored': (preview.get('summary') or {}).get('ignored', 0)}, 'message': _('Import finished. A safety backup was created automatically beforehand.') + (' ' + _('{n} media reference(s) from the ZIP were not imported and are marked as a note in the text.').format(n=media_marked) if media_marked else ''), 'source_format': source}
-    report_path = unique_report_path(imports_dir(project), f'werkstatt-import-{security_stamp()}')
-    atomic_write_text(report_path, json.dumps(report, ensure_ascii=False, indent=2) + '\n')
-    report['report'] = str(report_path)
-    cleanup_import_preview(project, token)
-    return report
+    return finish_import(project, token, report, 'werkstatt-import')
 RESET_MODES = {'design', 'menus_widgets', 'structure', 'settings', 'demo_content', 'project'}
-RESET_STRUCTURE_KEYS = ['search_noscript_text', 'search_hit_text', 'search_highlight', 'post_url_mode', 'post_section_slug', 'post_section_title', 'post_section_description', 'post_index_enabled', 'category_enabled', 'category_slug', 'category_permalink_fallback', 'tags_enabled', 'tags_slug', 'archive_enabled', 'archive_slug', 'pagination_slug', 'tag_robots', 'category_robots', 'rss_enabled', 'feed_content', 'feed_count', 'title_site_name', 'seo_title_as_is', 'preview_title', 'title_separator', 'search_enabled', 'search_slug', 'search_header_position', 'label_categories', 'label_category', 'label_tags', 'label_tag', 'label_previous_post', 'label_next_post', 'label_related_posts', 'tag_prefix', 'label_count_one', 'label_count']
+RESET_STRUCTURE_KEYS = ['search_noscript_text', 'search_hit_text', 'search_highlight', 'post_url_mode', 'post_section_slug', 'post_section_title', 'post_section_description', 'post_index_enabled', 'category_enabled', 'category_slug', 'category_permalink_fallback', 'tags_enabled', 'tags_slug', 'archive_enabled', 'archive_slug', 'pagination_slug', 'tag_robots', 'category_robots', 'rss_enabled', 'search_enabled', 'search_slug', 'search_header_position', 'label_categories', 'label_category', 'label_tags', 'label_tag', 'tag_prefix', 'label_count_one', 'label_count', 'publish_used_media_only']  # the structure panel and what shapes addresses; title and feed texts go with "all settings" (W113-04)
 
 def _reset_default_menus_for_current_structure(project: Path, config: dict[str, Any], default_config: dict[str, Any]) -> dict[str, Any]:
     """Return localized starter menus whose generated targets match the current structure."""
-    from .routing import migrate_structure_menu_links
+    from .structure_links import migrate_structure_menu_links
     adjusted = copy.deepcopy(default_config)
     for key in RESET_STRUCTURE_KEYS:
         adjusted[key] = copy.deepcopy(config.get(key, adjusted.get(key)))
@@ -916,62 +933,69 @@ def _reset_project_locked(project: Path, mode: str) -> dict[str, Any]:
     known = import_route_conflicts(project)
     backup = make_backup(project)
     ensure_state_files_valid_for_mutation(project)
-    try:
-        if mode == 'design':
-            design_reset_keys = ['custom_head_html', 'custom_body_html', 'theme', 'accent', 'custom_accent', 'custom_palette', 'background_color', 'panel_color', 'text_color', 'line_color', 'code_background_color', 'title_mark', 'layout', 'list_layout', 'color_toggle_enabled', 'width', 'color_mode', 'header_style', 'header_branding', 'show_subtitle', 'title_width', 'footer_text', 'footer_align', 'copyright_enabled', 'copyright_text', 'post_title_size', 'typography_style', 'content_density', 'block_style', 'corner_style', 'shadow_style', 'image_lightbox', 'show_featured_image_post', 'show_featured_image_list', 'show_post_summary_detail', 'show_page_summary_detail', 'fediverse_share_enabled', 'fediverse_share_style', 'mobile_menu', 'label_menu_button', 'post_end', 'related_count', 'back_to_top_enabled', 'show_date', 'show_date_time', 'show_tags', 'show_category', 'show_status', 'show_reading_time', 'show_author_public', 'show_modified_date', 'show_modified_time', 'show_page_date', 'show_page_date_time', 'show_page_modified_date', 'show_page_modified_time', 'reading_wpm', 'pagination_enabled', 'posts_per_page', 'sidebar_enabled', 'sidebar_position', 'sidebar_mobile', 'show_last_updated', 'last_updated_position', 'last_updated_text', 'studio_mode', 'zen_width', 'zen_font_size']
-            for key in design_reset_keys:
-                config[key] = copy.deepcopy(default_config[key])
-            _commit_settings_pair(project, _compute_site_document(project, config), '')
-        elif mode == 'menus_widgets':
-            adjusted_defaults = _reset_default_menus_for_current_structure(project, config, default_config)
-            for key in ['menu', 'footer_menu_enabled', 'footer_menu', 'widget_menu', 'widgets']:
-                config[key] = copy.deepcopy(adjusted_defaults[key])
-            write_site_config(project, site_rows_replaced(project, config))
-        elif mode == 'structure':
-            for key in RESET_STRUCTURE_KEYS:
-                config[key] = copy.deepcopy(default_config[key])
-            write_site_config(project, config)
-        elif mode == 'settings':
-            _commit_settings_pair(project, _compute_site_document(project, site_rows_replaced(project, default_config)), '')
-        elif mode == 'demo_content':
-            old_post_paths = {post_url(config, post) for post in load_posts(project)}
-            write_demo_content_for_language(project, _public_language_from_config(config))
-            new_post_paths = {post_url(config, post) for post in load_posts(project)}
-            if _remove_reset_post_menu_links(config, old_post_paths - new_post_paths):
-                write_site_config(project, config)
-        elif mode == 'project':
-            for d in [project / 'content', project / 'pages', project / 'static' / 'images', project / 'static' / 'downloads', project / 'trash']:
-                if d.exists() or d.is_symlink():
-                    if d.is_dir() and (not d.is_symlink()):
-                        shutil.rmtree(d)
-                    else:
-                        d.unlink(missing_ok=True)
-                d.mkdir(parents=True, exist_ok=True)
-            for keep in [project / 'static' / 'images' / '.keep', project / 'static' / 'downloads' / '.keep']:
-                keep.touch()
-            empty_config = localized_empty_site(public_language, config.get('studio_language'))
-            _commit_settings_pair(project, _compute_site_document(project, site_rows_replaced(project, empty_config)), '')
-            write_tag_registry(project, [])
-        # What the reset wrote may not leave two pages with one address; refused, it goes back like any failed reset (AP-59).
-        refuse_import_route_conflicts(project, {'route_conflicts': known}, imported=False)
-    except BaseException as exc:
+    with undone_unless_finished(project, Path(backup).name, public=(project / 'public').exists() or (project / 'public').is_symlink()):
         try:
-            _rollback_import_from_backup(project, Path(backup).name)
-        except Exception as rollback_exc:
-            raise ProjectStateError(_('The reset failed and the automatic rollback could not be completed: {error}').format(error=rollback_exc)) from exc
-        raise
-    build_result: dict[str, Any] | None = None
-    public_rebuilt = False
-    public_error = ''
-    try:
-        build_result = build_site(project)
-        public_rebuilt = True
-    except Exception as exc:
-        public_error = str(exc)
-        public = project / 'public'
-        if public.exists():
-            shutil.rmtree(public, ignore_errors=True)
-        public.mkdir(parents=True, exist_ok=True)
+            if mode == 'design':
+                design_reset_keys = ['custom_head_html', 'custom_body_html', 'theme', 'accent', 'custom_accent', 'custom_palette', 'background_color', 'panel_color', 'text_color', 'line_color', 'code_background_color', 'title_mark', 'layout', 'list_layout', 'color_toggle_enabled', 'width', 'color_mode', 'header_style', 'header_branding', 'show_subtitle', 'title_width', 'footer_text', 'footer_align', 'copyright_enabled', 'copyright_text', 'post_title_size', 'typography_style', 'content_density', 'block_style', 'corner_style', 'shadow_style', 'image_lightbox', 'show_featured_image_post', 'show_featured_image_list', 'show_post_summary_detail', 'show_page_summary_detail', 'fediverse_share_enabled', 'fediverse_share_style', 'mobile_menu', 'label_menu_button', 'post_end', 'related_count', 'label_previous_post', 'label_next_post', 'label_related_posts', 'back_to_top_enabled', 'show_date', 'show_date_time', 'show_tags', 'show_category', 'show_status', 'show_reading_time', 'show_author_public', 'show_modified_date', 'show_modified_time', 'show_page_date', 'show_page_date_time', 'show_page_modified_date', 'show_page_modified_time', 'reading_wpm', 'pagination_enabled', 'posts_per_page', 'sidebar_enabled', 'sidebar_position', 'sidebar_mobile', 'show_last_updated', 'last_updated_position', 'last_updated_text', 'studio_mode', 'zen_width', 'zen_font_size']
+                for key in design_reset_keys:
+                    config[key] = copy.deepcopy(default_config[key])
+                _commit_settings_pair(project, _compute_site_document(project, config), '')
+            elif mode == 'menus_widgets':
+                adjusted_defaults = _reset_default_menus_for_current_structure(project, config, default_config)
+                for key in ['menu', 'footer_menu_enabled', 'footer_menu', 'widget_menu', 'widgets']:
+                    config[key] = copy.deepcopy(adjusted_defaults[key])
+                write_site_config(project, site_rows_replaced(project, config))
+            elif mode == 'structure':
+                for key in RESET_STRUCTURE_KEYS:
+                    config[key] = copy.deepcopy(default_config[key])
+                write_site_config(project, config)
+            elif mode == 'settings':
+                _commit_settings_pair(project, _compute_site_document(project, site_rows_replaced(project, default_config)), '')
+            elif mode == 'demo_content':
+                old_post_paths = {post_url(config, post) for post in load_posts(project)}
+                write_demo_content_for_language(project, _public_language_from_config(config))
+                new_post_paths = {post_url(config, post) for post in load_posts(project)}
+                if _remove_reset_post_menu_links(config, old_post_paths - new_post_paths):
+                    write_site_config(project, config)
+            elif mode == 'project':
+                for d in [project / 'content', project / 'pages', project / 'static' / 'images', project / 'static' / 'downloads', project / 'trash']:
+                    if d.exists() or d.is_symlink():
+                        if d.is_dir() and (not d.is_symlink()):
+                            shutil.rmtree(d)
+                        else:
+                            d.unlink(missing_ok=True)
+                    d.mkdir(parents=True, exist_ok=True)
+                for keep in [project / 'static' / 'images' / '.keep', project / 'static' / 'downloads' / '.keep']:
+                    keep.touch()
+                empty_config = localized_empty_site(public_language, config.get('studio_language'))
+                _commit_settings_pair(project, _compute_site_document(project, site_rows_replaced(project, empty_config)), '')
+                write_tag_registry(project, [])
+            # What the reset wrote may not leave two pages with one address; refused, it goes back like any failed reset (AP-59).
+            refuse_import_route_conflicts(project, {'route_conflicts': known}, imported=False)
+        except BaseException as exc:
+            try:
+                _rollback_import_from_backup(project, Path(backup).name)
+            except Exception as rollback_exc:
+                raise ProjectStateError(_('The reset failed and the automatic rollback could not be completed: {error}').format(error=rollback_exc)) from exc
+            raise
+        # The website is rebuilt inside the change, the old one set aside: a
+        # stop before the rebuild left the old website beside the reset project
+        # (RN-08), one after it the new website beside the project put back
+        # (T-01, D-04). Now the next entry puts back both.
+        set_public_aside(project)
+        build_result: dict[str, Any] | None = None
+        public_rebuilt = False
+        public_error = ''
+        try:
+            build_result = build_site(project)
+            public_rebuilt = True
+        except Exception as exc:
+            public_error = str(exc)
+            public = project / 'public'
+            if public.exists():
+                shutil.rmtree(public, ignore_errors=True)
+            public.mkdir(parents=True, exist_ok=True)
+    drop_public_set_aside(project)
     fresh_config = read_site_config(project)
     # sort_date is a datetime and cannot be serialised; the HTTP layer only
     # ever overwrote it by accident, through the order of its dict merge.

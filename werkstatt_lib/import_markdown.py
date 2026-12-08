@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Markdown and Werkstatt archive import analysis."""
 
 from __future__ import annotations
@@ -8,9 +11,10 @@ import re
 
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote
 
 from .html_reading import html_unescape
+from .domain import url_parts
 
 def is_markdown_import_file(name: str) -> bool:
     from .defaults import MARKDOWN_IMPORT_EXTENSIONS
@@ -25,79 +29,74 @@ def _first_heading(lines: list[str]) -> tuple[int, str]:
     least the same length. The
     earlier scanner knew only a toggle on three backticks, so a comment line
     in a tilde fence became the title and vanished from the code (W04). An
-    HTML comment that the renderer hides (opened at the start of a line,
-    closed on a later one) is skipped the same way: a heading inside it
-    became title and address of the page (G3-5). Indented lines are no code
-    on the website, so an indented heading is a heading here too (B-2)."""
-    from .markdown import _closes_code_fence, _code_fence, _unclosed_comment_start
-    from .markdown_figures import split_heading_id
-    lines = list(lines)
+    HTML comment is read as the website reads it (mask_comments): a heading
+    inside it became title and address of the page (G3-5), and one after it
+    on the line it closes is none (G3G-1). Indented lines are no code on the
+    website, so an indented heading is a heading here too (B-2)."""
+    from .markdown import _closes_code_fence, _code_fence
+    from .markdown_figures import comment_free_lines, split_heading_id
     code_mark = ''
-    last_comment_end = max((index for index, text in enumerate(lines) if '-->' in text), default=-1)
-    index = 0
-    while index < len(lines):
-        line = lines[index]
+    for index, line in enumerate(comment_free_lines('\n'.join(lines))):
         fence = _code_fence(line)
-        if code_mark:
-            if _closes_code_fence(fence, code_mark):
-                code_mark = ''
-            index += 1
+        if code_mark or fence:
+            code_mark = '' if code_mark and _closes_code_fence(fence, code_mark) else code_mark or fence[1]
             continue
-        if fence:
-            code_mark = fence[1]
-            index += 1
-            continue
-        if line.strip().startswith('<!--') and index <= last_comment_end:
-            comment_end = index
-            while comment_end < len(lines) and '-->' not in lines[comment_end]:
-                comment_end += 1
-            if comment_end < len(lines):
-                # The closing of a comment of several lines may be followed by
-                # text on its line (G3G-1); the renderer shows it as a
-                # paragraph, so it is no title. A comment opened there and
-                # closed later hides its lines as well, after a comment of
-                # several lines (G4-1) and after one of a single line (N3-A).
-                rest = lines[comment_end].split('-->', 1)[1]
-                opener = _unclosed_comment_start(rest)
-                if opener >= 0:
-                    lines[comment_end] = rest[opener:]
-                    index = comment_end
-                    continue
-                if comment_end > index or not rest.strip():
-                    index = comment_end + 1
-                    continue
         # The website knows no indented code: "    # Titel" is a heading there (B-2).
         m = re.match('^[ \\t]*#\\s+(.+?)\\s*$', line.rstrip())
         if m:
-            return (index, split_heading_id(m.group(1).strip())[0])
-        index += 1
+            return (index, ' '.join(split_heading_id(m.group(1).strip())[0].replace('\x1a', ' ').split()))
     return (-1, '')
 
 def markdown_title_from(meta: dict[str, str], body: str, name: str) -> str:
     title = str(meta.get('title') or '').strip()
     if title:
         return title
-    return _first_heading((body or '').split('\n'))[1] or Path(name).stem.replace('-', ' ').replace('_', ' ').title()
+    return _heading_shown(_first_heading((body or '').split('\n'))[1]) or Path(name).stem.replace('-', ' ').replace('_', ' ').title()
+
+def _heading_shown(heading: str) -> str:
+    """A heading as the website shows it: a title is text, and "# Ausflug ins
+    **Grüne**" put its asterisks into the title, the <h1> and the <title> (WN-02).
+    Read from the website's own rendering: code and links give their text, an
+    escape its character, a picture alone its alt text."""
+    if not heading:
+        return ''
+    from .markdown import markdown_visible_words
+    return ' '.join(markdown_visible_words('# ' + heading))
 
 def markdown_title_id(meta: dict[str, str], body: str) -> str:
     """The id written behind the heading that becomes the title, or ''."""
     from .markdown_figures import split_heading_id
+    from .markdown_figures import comment_free_lines
     index = -1 if str(meta.get('title') or '').strip() else _first_heading((body or '').split('\n'))[0]
-    return split_heading_id((body or '').split('\n')[index].strip().lstrip('#').strip())[1] if index >= 0 else ''
+    return split_heading_id(comment_free_lines(body)[index].strip().lstrip('#').strip())[1] if index >= 0 else ''
 
 def markdown_body_without_title(meta: dict[str, str], body: str) -> str:
     """The text without the heading that became the title: the page shows the
     title itself, and with it there stood two equal main headings (HB-19)."""
     if str(meta.get('title') or '').strip():
         return body
+    from .markdown_figures import checked_comments
     lines = (body or '').split('\n')
     index = _first_heading(lines)[0]
-    return body if index < 0 else '\n'.join(lines[:index] + lines[index + 1:]).strip('\n')
+    if index < 0:
+        return body
+    # What of the title's line belongs to a comment stays: taken with the
+    # heading, the comment's opening or closing went, and it showed what it
+    # held (RN-01, NN-06).
+    kept = ''.join(char for char, mark in zip(lines[index], checked_comments(body).split('\n')[index]) if mark == '\x1a')
+    return '\n'.join(lines[:index] + ([kept] if kept else []) + lines[index + 1:]).strip('\n')
+
+def markdown_tag_text(meta: dict[str, str]) -> str:
+    """The tag field the import takes: tags:, else tag:."""
+    return meta.get('tags') or meta.get('tag') or ''
+
 
 def markdown_tags_from_meta(meta: dict[str, str]) -> list[str]:
+    """The tags as the entry keeps them (join_tag_values makes a line break a space): taken as read, the
+    registry got "A\\nB" beside the post's "A B" - two tags, two addresses (P-01)."""
     from .content import parse_tags
-    raw = meta.get('tags') or meta.get('tag') or ''
-    return parse_tags(raw)
+    from .domain import join_tag_values
+    return parse_tags(join_tag_values(markdown_tag_text(meta)))
 # An <img> or an <a> typed as HTML begins here.
 _HTML_REFERENCE_START_RE = re.compile('<(img|a)(?=[\\s/])', re.IGNORECASE)
 
@@ -155,7 +154,7 @@ def _relative_markdown_media_target(target: Any, *, image: bool=False) -> tuple[
     raw = html_unescape(str(target or '').strip()).strip('<>')
     if not raw or raw.startswith(('/', '#', '?', '//')) or re.match('^[a-z][a-z0-9+.-]*:', raw, re.IGNORECASE):
         return (False, '')
-    parsed = urlparse(raw)
+    parsed = url_parts(raw)
     path_text = unquote(parsed.path or '').replace('\\', '/')
     if not path_text:
         return (False, '')
@@ -421,11 +420,11 @@ def mark_unimported_markdown_media(body: str) -> tuple[str, int]:
     return (''.join(out), len(notes))
 
 def analyze_werkstatt_import_archive(project: Path | str, archive_path: Path, kind: str, request: dict[str, str] | None=None) -> dict[str, Any]:
-    from .application import unique_slug_for_import
-    from .archive_io import _safe_zip
+    from .archive_io import _safe_zip, archive_entry
+    from .import_project import _preview_conflict
     from .config import project_path, read_site_config, strict_json_loads
     from .content import content_slug_set
-    from .domain import import_slug, parse_frontmatter, slugify
+    from .domain import import_slug, slugify
     from .foreign_forms import dates_unreadable, kept_date_notes
     from .i18n import _
     from .import_storage import IMPORT_KIND_INFO, analyze_werkstatt_archive_media, archive_media_refs, import_item_files, media_rows_for_refs, validate_werkstatt_import_archive
@@ -435,7 +434,7 @@ def analyze_werkstatt_import_archive(project: Path | str, archive_path: Path, ki
     if not info:
         raise ValueError(_('Unknown import type.'))
     request = request or {'requested': kind, 'source': 'werkstatt', 'label': info['label']}
-    existing_slugs = content_slug_set(project)
+    existing_slugs, config = content_slug_set(project), read_site_config(project)
     rows: list[dict[str, Any]] = []
     conflicts: list[dict[str, Any]] = []
     media_rows: list[dict[str, Any]] = []
@@ -451,8 +450,7 @@ def analyze_werkstatt_import_archive(project: Path | str, archive_path: Path, ki
         item_names = import_item_files(zf, kind)
         seen_import_slugs: set[str] = set()
         for name in item_names:
-            raw = zf.read(name).decode('utf-8')
-            meta, body = parse_frontmatter(raw)
+            meta, body = archive_entry(zf, name, kind == 'posts')
             if dates_unreadable(meta.get('date')):
                 unreadable_files.append(name)
             if dates_unreadable(meta.get('modified')):
@@ -465,16 +463,17 @@ def analyze_werkstatt_import_archive(project: Path | str, archive_path: Path, ki
             if slug in seen_import_slugs:
                 reasons.append(_('Slug appears multiple times in the import'))
             seen_import_slugs.add(slug)
-            conflict = bool(reasons)
-            row = {'file': name, 'item_kind': kind, 'item_label': 'Post' if kind == 'posts' else 'Page', 'title': title, 'slug': slug, 'status': meta.get('status', ''), 'conflict': conflict, 'reason': '; '.join(reasons), 'suggested_slug': unique_slug_for_import(set(existing_slugs) | seen_import_slugs, slug) if conflict else ''}
+            # A system path its address takes is a conflict, as the import judges it (T-02).
+            judged = _preview_conflict(config, reasons, set(existing_slugs) | seen_import_slugs, kind, {**meta, 'status': str(meta.get('status') or 'entwurf').strip().lower()}, slug)
+            row = {'file': name, 'item_kind': kind, 'item_label': 'Post' if kind == 'posts' else 'Page', 'title': title, 'slug': slug, 'status': meta.get('status', ''), **judged}
             rows.append(row)
-            if conflict:
+            if judged['conflict']:
                 conflicts.append(row)
         media_rows = analyze_werkstatt_archive_media(project, zf)
         if kind in {'posts', 'pages'}:
             # The preview promises the media the import then brings along: those
             # the entries name (U-07), not every file in the archive.
-            media_rows = media_rows_for_refs(media_rows, archive_media_refs((zf.read(name).decode('utf-8') for name in item_names), read_site_config(project).get('base_url'), manifest))
+            media_rows = media_rows_for_refs(media_rows, archive_media_refs((zf.read(name).decode('utf-8') for name in item_names), config.get('base_url'), manifest))
         media_conflicts = len([m for m in media_rows if m.get('state') == 'rename'])
         media_reuse = len([m for m in media_rows if m.get('state') == 'reuse'])
         try:
@@ -492,7 +491,7 @@ def analyze_markdown_import_archive(project: Path | str, archive_path: Path, kin
     from .config import project_path, strict_json_loads
     from .content import content_slug_set
     from .domain import import_slug, parse_frontmatter, slugify
-    from .foreign_forms import dates_unreadable, markdown_import_date_notes
+    from .foreign_forms import dates_unreadable, foreign_head, markdown_import_date_notes
     from .i18n import _
     from .import_storage import IMPORT_KIND_INFO, safe_plain_import_infos
     from .import_storage import count_import_tags
@@ -530,6 +529,8 @@ def analyze_markdown_import_archive(project: Path | str, archive_path: Path, kin
         markdown_tag_slugs: dict[str, str] = {}
         unreadable_dates: list[str] = []
         unreadable_modified: list[str] = []
+        unread_fields: list[str] = []
+        left_out_tags: list[str] = []
         for name in markdown_names:
             _zip_text_member_size_ok(zf, name)
             try:
@@ -541,7 +542,9 @@ def analyze_markdown_import_archive(project: Path | str, archive_path: Path, kin
             # instead of removing the character silently.
             if '\x00' in raw:
                 raise ValueError(_('Text file in the import contains an invalid null byte: {name}').format(name=name))
-            meta, body = parse_frontmatter(raw)
+            meta, body, unread = foreign_head(raw, name)
+            unread_fields.extend(f'{name} ({field})' for field in unread if field not in ('tags', 'tag'))
+            left_out_tags.extend(f'{name} ({field})' for field in unread if field in ('tags', 'tag'))
             if dates_unreadable(meta.get('date')):
                 unreadable_dates.append(name)
             if dates_unreadable(meta.get('modified')):
@@ -577,5 +580,5 @@ def analyze_markdown_import_archive(project: Path | str, archive_path: Path, kin
             ignored_files.append(name)
         if kind == 'posts' and markdown_tag_slugs:
             tags_new, tags_reuse = count_import_tags(project, ((name, slug) for slug, name in markdown_tag_slugs.items()))
-    notes = markdown_import_date_notes(kind, unreadable_dates, unreadable_modified)
+    notes = markdown_import_date_notes(kind, unreadable_dates, unreadable_modified, unread_fields, left_out_tags)
     return {'kind': kind, 'requested_kind': request.get('requested', kind), 'source': 'markdown', 'migration_notes': notes, 'kind_label': request.get('label', info['label']), 'manifest_type': 'markdown-folder', 'archive_file': archive_path.name, 'items': rows, 'conflicts': conflicts, 'media': media_rows, 'ignored_files': ignored_files[:200], 'summary': {'items': len(rows), 'posts': len(rows) if kind == 'posts' else 0, 'pages': len(rows) if kind == 'pages' else 0, 'new': len(rows) - len(conflicts), 'conflicts': len(conflicts), 'media': len(media_rows), 'media_new': len([m for m in media_rows if m['state'] == 'new']), 'media_reuse': len([m for m in media_rows if m['state'] == 'reuse']), 'media_conflicts': len([m for m in media_rows if m['state'] == 'rename']), 'tags_new': tags_new, 'tags_reuse': tags_reuse, 'ignored': len(ignored_files)}}

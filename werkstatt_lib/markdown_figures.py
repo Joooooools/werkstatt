@@ -1,8 +1,12 @@
-"""Paragraphs around the image figures of rendered Markdown, and the ids of headings."""
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
+"""Paragraphs around the image figures of rendered Markdown, the ids of headings, and the comments the website hides."""
 from __future__ import annotations
 
 import contextvars
 import html
+import itertools
 import re
 
 # A title in quotes after the address may hold a lone ")" or "(": the target
@@ -297,3 +301,175 @@ def nest_inline_tags(text: str, shielded: list[str]) -> str:
                 begin(entry[0])
     out.append(text[at:])
     return ''.join(out)
+
+
+
+_BACKTICKS_RE = re.compile('`+')
+_ESCAPE_RE = re.compile('\\\\[!-/:-@\\[-`{-~]')
+# A pipe that parts table cells: one behind an even number of backslashes, \\| too (WD-02).
+_CELL_PIPE_RE = re.compile('(?<!\\\\)(?:\\\\\\\\)*\\|')
+_OPENER_RE = re.compile('<!--')
+# While checked_comments renders to check: the tags it set, and those the renderer read as code (note_code).
+_CODE_PROBE: contextvars.ContextVar[tuple[frozenset[str], set[str]] | None] = contextvars.ContextVar('code_probe', default=None)
+
+
+def note_code(text: str) -> None:
+    """The renderer reads text as code - a code span, also in an image's alt
+    text or a link's title, or a fenced block with its info text."""
+    probe = _CODE_PROBE.get()
+    if probe:
+        probe[1].update(probe[0].intersection(text))
+
+
+def _quote_marks(line: str, most: int = -1) -> tuple[int, int]:
+    """How many quote marks a line starts with (at most most) and where the
+    text after them begins, as the renderer takes them off ("> " or ">")."""
+    depth = at = 0
+    while depth != most:
+        rest = line[at:].lstrip()
+        if not rest.startswith('>'):
+            break
+        at = len(line) - len(rest) + 1
+        at += line[at:at + 1] == ' '
+        depth += 1
+    return depth, at
+
+
+def mask_comments(markdown: str, forced: frozenset[int] = frozenset(), kept: list[int] | None = None) -> str:
+    """The text with each HTML comment the website hides made of "\x1a", its
+    line breaks and every other character where they were; for the website,
+    the import and the editor (markdownCommentMask) alike. Read from the
+    start, what opens first wins: a comment runs to the next "-->" over
+    lines, tables and quotes; code is read in the blocks the renderer makes,
+    so "<!--" in it is text - a fence after the marks of a quote and ending
+    with it, a code span inside its paragraph, list item, heading or table
+    cell. Guessing those blocks let code run over a heading and a comment
+    show, and missed a fence in a quote (WK-01, RN-01..03, NN-01, NN-05,
+    NN-06, NN-09, T-02, T-05, D-01, D-02). forced: where a comment starts
+    though this reading takes it for code; kept learns each "<!--" read as
+    code (comment_free_lines lets the renderer check them)."""
+    from .markdown import _HEADING_RE, _HR_RE, _LIST_ITEM_RE, _closes_code_fence, _code_fence, _looks_like_table_body_row, _table_starts_at
+    text = str(markdown or '').replace('\r\n', '\n')
+    if '<!--' not in text:
+        return text
+    out, lines, last_close = list(text), text.split('\n'), text.rfind('-->')
+    starts = [0]
+    for line in lines[:-1]:
+        starts.append(starts[-1] + len(line) + 1)
+    marks = [_quote_marks(line) for line in lines]
+    content = [line[at:] for line, (_depth, at) in zip(lines, marks)]
+    table_at = lambda k: k + 1 < len(lines) and marks[k + 1][0] == marks[k][0] and _table_starts_at(content[k:k + 2], 0)
+
+    def begins_block(k: int) -> bool:
+        stripped = content[k].strip()
+        return not stripped or bool(_code_fence(content[k]) or _HR_RE.match(stripped) or _HEADING_RE.match(stripped) or _LIST_ITEM_RE.match(content[k].expandtabs(4)) or table_at(k))
+
+    unit_ends: dict[int, int] = {}
+
+    def unit_end(k: int) -> int:
+        """Where the paragraph, list item or heading line k is in ends."""
+        if k not in unit_ends:
+            item = _LIST_ITEM_RE.match(content[k].expandtabs(4))
+            last = k
+            while (not _HEADING_RE.match(content[k].strip()) and last + 1 < len(lines) and marks[last + 1][0] == marks[k][0] and not begins_block(last + 1)
+                   and (not item or len(content[last + 1].expandtabs(4)) - len(content[last + 1].expandtabs(4).lstrip(' ')) >= len(item.group(1)) + 2)):
+                last += 1
+            for line_index in range(k, last + 1):
+                unit_ends.setdefault(line_index, starts[last] + len(lines[last]))
+        return unit_ends[k]
+
+    def keep(first: int, last: int) -> None:
+        if kept is not None:
+            kept.extend(found.start() for found in _OPENER_RE.finditer(text, first, last) if found.start() + 4 <= last_close)
+
+    fence: tuple[str, int] | None = None
+    table, row, index, pos = -1, False, 0, 0
+    while index < len(lines):
+        start, end = starts[index], starts[index] + len(lines[index])
+        if pos <= start:
+            depth, opens_here = marks[index][0], any(start <= place < end for place in forced)
+            if fence and depth >= fence[1] and not opens_here:
+                keep(start, end)
+                if _closes_code_fence(_code_fence(lines[index][_quote_marks(lines[index], fence[1])[1]:]), fence[0]):
+                    fence = None
+                index, pos = index + 1, end + 1
+                continue
+            fence, found = None, None if opens_here else _code_fence(content[index])
+            if found:
+                keep(start, end)
+                fence, table = (found[1], depth), -1
+                index, pos = index + 1, end + 1
+                continue
+            row = depth == table and _looks_like_table_body_row(content[index])
+            if not row and table_at(index):
+                table, row = depth, True
+            elif not row:
+                table = -1
+            pos = start + marks[index][1]
+        while pos < end:
+            escaped = _ESCAPE_RE.match(text, pos, end)
+            run = _BACKTICKS_RE.match(text, pos, end)
+            if escaped:
+                pos = escaped.end()
+            elif run:
+                cell = _CELL_PIPE_RE.search(text, run.end(), end) if row else None
+                bound = cell.end() - 1 if cell else end if row else unit_end(index)
+                pos = next((other.end() for other in _BACKTICKS_RE.finditer(text, run.end(), bound) if len(other.group(0)) == len(run.group(0))), run.end())
+                if any(run.end() <= place < pos for place in forced):
+                    pos = run.end()
+                keep(run.end(), pos)
+            elif text.startswith('<!--', pos) and pos + 4 <= last_close:
+                close = text.find('-->', pos + 4) + 3
+                out[pos:close] = ['\n' if char == '\n' else '\x1a' for char in text[pos:close]]
+                pos, row = close, False
+            else:
+                pos += 1
+        index = next((later for later in range(index + 1, len(lines)) if starts[later] + len(lines[later]) >= pos), len(lines)) if pos > end else index + 1
+    return ''.join(out)
+
+
+def checked_comments(markdown: str) -> str:
+    """mask_comments with the renderer's last word on code: a "<!--" read as
+    code that the renderer does not read as code (note_code) begins a comment
+    after all, and the text is read again from there. The reading guesses the
+    renderer's blocks, and where it guessed wrong a comment was published
+    (VA-01, VB-01); looked for in the page's text alone, one that went into an
+    image's alt text or a link was missed (FK-01). The editor's reading may
+    hide less there, never the website."""
+    from .markdown import _markdown_blocks
+    forced: set[int] = set()
+    while True:
+        kept: list[int] = []
+        masked = mask_comments(markdown, frozenset(forced), kept)
+        if not kept:
+            return masked
+        used = set(masked)
+        tags = list(itertools.islice((tag for tag in map(chr, range(0xF0000, 0x10FFFE)) if tag not in used), len(kept)))
+        tagged = list(masked)
+        for place, tag in zip(kept, tags):
+            tagged[place + 3] += tag
+        seen: set[str] = set()
+        probe, ids = _CODE_PROBE.set((frozenset(tags), seen)), _HEADING_IDS.set(set())  # the check claims no heading id of the text
+        try:
+            _markdown_blocks('', {}, 0, _as_read(''.join(tagged), markdown))
+        finally:
+            _CODE_PROBE.reset(probe)
+            _HEADING_IDS.reset(ids)
+        wrong = [place for place, tag in zip(kept, tags) if tag not in seen]
+        if not wrong:
+            return masked
+        forced.add(wrong[0])
+
+
+def comment_free_lines(markdown: str) -> list[str]:
+    """The lines of a text as its blocks are read (checked_comments)."""
+    return _as_read(checked_comments(markdown), markdown)
+
+
+def _as_read(masked: str, markdown: str) -> list[str]:
+    """A line of a comment keeps only its quote marks, so a quote goes on
+    around it, and a line a comment ends before text keeps the marks in
+    front, so that text is no heading or list (G3G-1). A line without a
+    comment stays as written: in a code block its spaces are code (IM-01)."""
+    original = str(markdown or '').replace('\r\n', '\n').split('\n')
+    return [line if '\x1a' not in line else line.rstrip('\x1a') if line.replace('\x1a', '').strip(' \t>') else re.match('[ \t>]*', source).group(0).rstrip() for line, source in zip(masked.split('\n'), original)]

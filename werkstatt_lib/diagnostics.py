@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Security reports, archive inventory, and user-facing diagnostics."""
 
 from __future__ import annotations
@@ -157,9 +160,13 @@ def _finished_archives(folder: Path) -> list[Path]:
     """
     from .archive_io import read_archive_reservation_token
     result: list[Path] = []
-    for entry in folder.glob('*.zip'):
+    try:
+        entries = [entry for entry in folder.iterdir() if entry.suffix.lower() == '.zip' and not entry.name.startswith('.')]
+    except OSError:
+        return result
+    for entry in entries:
         try:
-            if entry.stat().st_size > 0 and read_archive_reservation_token(entry) is None:
+            if entry.is_file() and entry.stat().st_size > 0 and read_archive_reservation_token(entry) is None:
                 result.append(entry)
         except OSError:
             continue
@@ -203,7 +210,9 @@ def used_media_urls_for(project: Path | str, posts: list[dict[str, Any]] | None=
 
     def add(url: Any) -> None:
         from .media import _normal_media_usage_url
-        clean = _normal_media_usage_url(url, base_url)
+        # A field holds an address, read as the build reads it: as HTML,
+        # "/images/f&copy;.png" exported "f©.png" in its place (WS-11).
+        clean = _normal_media_usage_url(url, base_url, decoded=True)
         if clean:
             urls.add(clean)
     for item in posts or []:
@@ -249,9 +258,10 @@ def _safe_project_regular_file(project: Path, path: Path) -> bool:
 
 def collect_archive_files(project: Path | str, mode: str) -> list[Path]:
     from .archive_io import _portable_archive_member_name
-    from .archives import _safe_local_theme_member, _safe_static_project_file
+    from .archives import _safe_static_project_file, archive_leaves_out
     from .config import _portable_path_key, project_path
     from .content import load_pages, load_posts
+    from .media import markdown_files
     from .i18n import _
     from .media import DATA_FILES, DATA_ROOTS
     project = project_path(project)
@@ -271,26 +281,26 @@ def collect_archive_files(project: Path | str, mode: str) -> list[Path]:
             for path in sorted(root.rglob('*')):
                 if root_name in {'content', 'pages'} and path.is_file() and (path.suffix.lower() != '.md'):
                     continue
-                if root_name == 'themes-local' and path.is_file() and (not _safe_local_theme_member(path.relative_to(project))):
+                if path.is_file() and archive_leaves_out(path.relative_to(project), path):
                     continue
                 if '__pycache__' not in path.parts and _safe_project_regular_file(project, path) and _safe_static_project_file(project, path, backup=(mode == 'backup')):
                     files.append(path)
     elif mode == 'posts':
-        files.extend((path for path in sorted((project / 'content').glob('*.md')) if _safe_project_regular_file(project, path)))
+        files.extend((path for path in sorted(markdown_files(project / 'content')) if _safe_project_regular_file(project, path)))
         tags = project / 'tags.json'
         if _safe_project_regular_file(project, tags):
             files.append(tags)
         urls = used_media_urls_for(project, posts=load_posts(project))
         for url in sorted(urls):
             path = project / 'static' / url.lstrip('/')
-            if _safe_project_regular_file(project, path) and _safe_static_project_file(project, path):
+            if _safe_project_regular_file(project, path) and _safe_static_project_file(project, path) and not archive_leaves_out(path.relative_to(project), path):
                 files.append(path)
     elif mode == 'pages':
-        files.extend((path for path in sorted((project / 'pages').glob('*.md')) if _safe_project_regular_file(project, path)))
+        files.extend((path for path in sorted(markdown_files(project / 'pages')) if _safe_project_regular_file(project, path)))
         urls = used_media_urls_for(project, pages=load_pages(project))
         for url in sorted(urls):
             path = project / 'static' / url.lstrip('/')
-            if _safe_project_regular_file(project, path) and _safe_static_project_file(project, path):
+            if _safe_project_regular_file(project, path) and _safe_static_project_file(project, path) and not archive_leaves_out(path.relative_to(project), path):
                 files.append(path)
     else:
         raise ValueError(_('Unknown export type.'))
@@ -305,7 +315,7 @@ def collect_archive_files(project: Path | str, mode: str) -> list[Path]:
         portable_key = _portable_path_key(portable.rstrip('/'))
         previous = portable_seen.get(portable_key)
         if previous is not None:
-            raise ValueError(_('The project contains file paths that collide on macOS or Windows: {first} / {second}').format(first=previous, second=rel))
+            raise ValueError(_('The project contains file paths that collide on macOS or Windows: {first} / {second}. Rename one of the two files or move it out of the project folder: until then neither a backup nor an export can be made.').format(first=previous, second=rel))
         seen.add(rel)
         portable_seen[portable_key] = rel
         unique.append(path)
@@ -315,13 +325,15 @@ def archive_counts(project: Path | str, mode: str, files: list[Path]) -> dict[st
     from .config import project_path
     project = project_path(project)
 
+    # A media file as the media library counts one: a name starting with "." is none, .keep and the .DS_Store
+    # of the Finder too, which the backup keeps but counted as media (W112-04).
     def is_media(p: Path) -> bool:
         try:
             rel = p.relative_to(project).parts
         except ValueError:
             return False
         return len(rel) >= 3 and rel[0] == 'static' and (rel[1] in {'images', 'downloads'})
-    return {'posts': len([p for p in files if p.parent == project / 'content' and p.suffix == '.md']), 'pages': len([p for p in files if p.parent == project / 'pages' and p.suffix == '.md']), 'media': len([p for p in files if is_media(p) and p.name != '.keep']), 'files': len(files)}
+    return {'posts': len([p for p in files if p.parent == project / 'content' and p.suffix == '.md']), 'pages': len([p for p in files if p.parent == project / 'pages' and p.suffix == '.md']), 'media': len([p for p in files if is_media(p) and not p.name.startswith('.')]), 'files': len(files)}
 
 def write_report(path: Path, report: dict[str, Any]) -> str:
     from .archive_io import atomic_write_text

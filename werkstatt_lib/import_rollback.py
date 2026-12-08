@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Putting the project back from the safety backup of a failed import or reset.
 
 The rollback first unpacks the backup completely, then writes down what it is
@@ -11,12 +14,134 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 
 ROLLBACK_FOLDER = '.werkstatt-import-rollback'
 _PLAN_NAME = 'plan.json'
+# An import or reset between its safety backup and its end. A hard stop runs
+# no exception handler: the half done change stayed, posts gone or half
+# imported (NP-01, NP-02). The mark stays then, and the next entry puts the
+# project back from that backup. A change of this process under way is not
+# undone by the entries it makes itself (the lock lets its own thread in).
+PENDING_CHANGE_FILE = '.werkstatt-change-pending.json'
+_CHANGES_UNDER_WAY: set[str] = set()
+# The website a reset replaces, kept until the reset is done (set_public_aside).
+PUBLIC_SET_ASIDE = '.werkstatt-reset-public'
+# An applied import's preview, kept until the import is done (record_import).
+PREVIEW_SET_ASIDE = '.werkstatt-applied-'
+
+
+@contextmanager
+def undone_unless_finished(project: Path, backup_file: str, **beside: Any) -> Iterator[None]:
+    """beside: what the change touches beside the project data, for its undoing
+    (_undo_beside_data): public - whether a website was there; preview - the
+    token of the import; report - the report it writes (note_pending_change)."""
+    key = str(project.resolve())
+    note_pending_change(project, {'version': 1, 'backup': backup_file, **beside}, fresh=True)
+    _CHANGES_UNDER_WAY.add(key)
+    try:
+        yield
+        _forget_pending_change(project)
+    finally:
+        _CHANGES_UNDER_WAY.discard(key)
+
+
+def note_pending_change(project: Path, fields: dict[str, Any], fresh: bool = False) -> None:
+    from .persistence import _durable_write_text
+    _durable_write_text(project / PENDING_CHANGE_FILE, json.dumps({**({} if fresh else _pending_change(project)), **fields}, ensure_ascii=False) + '\n')
+
+
+def _pending_change(project: Path) -> dict[str, Any]:
+    try:
+        data = json.loads((project / PENDING_CHANGE_FILE).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _forget_pending_change(project: Path) -> None:
+    from .archive_io import _fsync_directory
+    mark = project / PENDING_CHANGE_FILE
+    if _present(mark):
+        mark.unlink(missing_ok=True)
+        _fsync_directory(project)
+
+
+def set_public_aside(project: Path) -> None:
+    """Move the website a reset rebuilds out of the way, by name only."""
+    from .archive_io import _fsync_directory, replace_path
+    drop_public_set_aside(project)
+    if _present(project / 'public'):
+        replace_path(project / 'public', project / PUBLIC_SET_ASIDE)
+        _fsync_directory(project)
+
+
+def drop_public_set_aside(project: Path) -> None:
+    kept = project / PUBLIC_SET_ASIDE
+    if kept.is_symlink():
+        kept.unlink(missing_ok=True)
+    elif kept.exists():
+        shutil.rmtree(kept, ignore_errors=True)
+
+
+def _undo_beside_data(project: Path) -> None:
+    """What a change that is undone did beside the project data, as its mark
+    says: the website a reset set aside takes its place again, and with none
+    there before, none stays (V-03); an import's report goes and its preview
+    comes back. Each step can be run again after a stop."""
+    from .archive_io import _fsync_directory, replace_path
+    from .domain import sanitize_filename
+    beside, public, imports = _pending_change(project), project / 'public', project / 'imports'
+    if 'public' in beside and (_present(project / PUBLIC_SET_ASIDE) or beside['public'] is False):
+        if public.is_symlink():
+            public.unlink()
+        elif _present(public):
+            shutil.rmtree(public)
+        if _present(project / PUBLIC_SET_ASIDE):
+            replace_path(project / PUBLIC_SET_ASIDE, public)
+    report, token = str(beside.get('report') or ''), str(beside.get('preview') or '')
+    if report and report == sanitize_filename(report) and report.endswith('.report.json'):
+        (imports / report).unlink(missing_ok=True)
+    if token and token == sanitize_filename(token) and _present(imports / (PREVIEW_SET_ASIDE + token)) and not _present(imports / token):
+        replace_path(imports / (PREVIEW_SET_ASIDE + token), imports / token)
+    _fsync_directory(project)
+
+
+def drop_previews_set_aside(project: Path) -> None:
+    """The previews of imports that are done."""
+    try:
+        entries = list((project / 'imports').iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        if entry.name.startswith(PREVIEW_SET_ASIDE) and not entry.is_symlink():
+            shutil.rmtree(entry, ignore_errors=True)
+
+
+def undo_unfinished_change(project: Path) -> None:
+    """Put the project back from the safety backup of a change a hard stop
+    ended - and a website a reset had already rebuilt; the rollback is the one
+    a failing change runs, and it forgets the mark when it is done. What a
+    change that was done set aside is no longer needed."""
+    from .contracts import ProjectStateError
+    from .i18n import _
+    mark = project / PENDING_CHANGE_FILE
+    if str(project.resolve()) in _CHANGES_UNDER_WAY:
+        return
+    if not _present(mark):
+        drop_public_set_aside(project)
+        drop_previews_set_aside(project)
+        return
+    try:
+        backup = json.loads(mark.read_text(encoding='utf-8')).get('backup')
+    except (OSError, ValueError, AttributeError):
+        backup = None
+    if not isinstance(backup, str) or not backup:
+        raise ProjectStateError(_('An interrupted import or reset could not be undone: {file} names no safety backup.').format(file=mark))
+    _rollback_import_from_backup(project, backup)
 
 
 def _discard_pending_journals(project: Path) -> list[str]:
@@ -39,9 +164,10 @@ def _present(path: Path) -> bool:
 def _rollback_import_from_backup(project: Path | str, backup_file: str) -> None:
     """Restore mutable project data from an import safety backup without a second backup.
 
-    Imports do not rebuild ``public/`` automatically, so rollback intentionally leaves
-    the last public build untouched. The safety backup itself and the import preview
-    remain available for inspection or retry.
+    Imports do not rebuild ``public/`` automatically, so rollback leaves the last
+    public build untouched; what the change did beside the data (its mark) is undone
+    first. The safety backup itself and the import preview remain available for
+    inspection or retry.
     """
     from .archive_io import _atomic_copy_zip_member, _fsync_directory_tree, _safe_zip, keeps_file_date
     from .archives import validate_archive_member, validate_restore_archive
@@ -53,6 +179,8 @@ def _rollback_import_from_backup(project: Path | str, backup_file: str) -> None:
     from .media import DATA_FILES, DATA_ROOTS
     from .persistence import _durable_write_text
     project = project_path(project)
+    # Beside the data first: the rollback forgets the mark when it is done.
+    _undo_beside_data(project)
     safe = sanitize_filename(backup_file or '')
     source = project / 'backups' / safe
     if not safe.endswith('.zip') or not source.is_file():
@@ -84,6 +212,7 @@ def _rollback_import_from_backup(project: Path | str, backup_file: str) -> None:
     install = [rel for rel in [*DATA_ROOTS, *DATA_FILES] if _present(stage / rel)]
     _durable_write_text(temp / _PLAN_NAME, json.dumps({'version': 1, 'backup': safe, 'install': install}, ensure_ascii=False) + '\n')
     finish_import_rollback(project)
+    _forget_pending_change(project)
 
 
 def _backup_roots(project: Path, backup: str) -> 'dict[str, dict[str, Any]] | None':
@@ -145,7 +274,7 @@ def _is_backup_copy(project: Path, rel: str, files: dict[str, Any]) -> bool:
             found.extend(Path(folder) / name for name in names)
     else:
         return False
-    found = [path for path in found if backup_takes(path.relative_to(project), path.is_file() and not path.is_symlink())]
+    found = [path for path in found if backup_takes(path.relative_to(project), path)]
     if {path.relative_to(project).as_posix() for path in found} != set(files):
         return False
     for path in found:

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """What the website shows of a Markdown text, rendered once and remembered.
 
 The excerpt, the reading time, the search index and the media a text uses
@@ -11,21 +14,28 @@ from __future__ import annotations
 import hashlib
 import itertools
 import re
+import unicodedata
 from typing import Any
 
 # Texts up to this length are remembered; a longer one is rendered each time,
 # so that a few huge posts cannot fill the memory.
 _REMEMBERED_CHARS = 200_000
 _REMEMBERED_TEXTS = 4096
-_SEEN: dict[bytes, tuple[tuple[str, ...], tuple[str, ...]]] = {}
+_SEEN: dict[bytes, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {}
 # The last longer one: the excerpt and the reading time of a huge post read it one after the other.
-_LAST_LONG: list[tuple[bytes, tuple[tuple[str, ...], tuple[str, ...]]]] = []
+_LAST_LONG: list[tuple[bytes, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]]] = []
+# The addresses alone, for many more texts: the media in use are read from every text of the project on each save
+# and each state. With more texts than _REMEMBERED_TEXTS every one was rendered anew each time (L-08); the addresses
+# of a text are few, so remembering those of tens of thousands costs little memory.
+_REMEMBERED_REFS = 65536
+_REFS_SEEN: dict[bytes, tuple[str, ...]] = {}
 
 
-def rendered_reading(markdown: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def rendered_reading(markdown: str) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     """The visible words of the rendered Markdown with their punctuation, code
     blocks and images left out, and every src and href of it, decoded once as
-    the browser reads it. No setting changes either."""
+    the browser reads it; third, the words the search finds (_search_words).
+    No setting changes any of them."""
     from .markdown import _VisibleTextParser, markdown_to_html
     source = str(markdown or '')
     key = hashlib.sha256(source.encode('utf-8', 'surrogatepass')).digest()
@@ -38,7 +48,8 @@ def rendered_reading(markdown: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     parser = _VisibleTextParser()
     parser.feed(rendered)
     parser.close()
-    found = (tuple(''.join(parser.parts).split()), _refs_of(rendered))
+    found = (tuple(''.join(parser.parts).split()), _refs_of(rendered), _search_words(rendered))
+    _remember_refs(key, found[1])
     if len(source) <= _REMEMBERED_CHARS:
         if len(_SEEN) >= _REMEMBERED_TEXTS:
             _SEEN.pop(next(iter(_SEEN)))
@@ -48,28 +59,67 @@ def rendered_reading(markdown: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     return found
 
 
+def _remember_refs(key: bytes, refs: tuple[str, ...]) -> None:
+    if key not in _REFS_SEEN and len(_REFS_SEEN) >= _REMEMBERED_REFS:
+        _REFS_SEEN.pop(next(iter(_REFS_SEEN)))
+    _REFS_SEEN[key] = refs
+
+
+def rendered_refs(markdown: str) -> tuple[str, ...]:
+    """Every src and href of the rendered Markdown, as rendered_reading gives them second."""
+    source = str(markdown or '')
+    key = hashlib.sha256(source.encode('utf-8', 'surrogatepass')).digest()
+    found = _REFS_SEEN.get(key)
+    return found if found is not None else rendered_reading(source)[1]
+
+
+def _search_words(rendered: str) -> tuple[str, ...]:
+    """The words the website search finds: the visible text, and also the captions
+    and code blocks the website shows. The excerpt and the reading time leave
+    those out and keep doing so (W111-03, W111-04); comments and alt texts stay
+    out of both, the website does not show them as text."""
+    from .markdown import _INLINE_TEXT_TAGS, _VisibleTextParser
+
+    class _SearchTextParser(_VisibleTextParser):
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag not in _INLINE_TEXT_TAGS:
+                self.parts.append(' ')
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag not in _INLINE_TEXT_TAGS:
+                self.parts.append(' ')
+
+    parser = _SearchTextParser()
+    parser.feed(rendered)
+    parser.close()
+    return tuple(''.join(parser.parts).split())
+
+
 def bare_words(text: str) -> list[str]:
     """The words of a text without their punctuation, as the reading time counts them."""
     return re.findall('\\b[\\wÄÖÜäöüß]+\\b', re.sub('[`*_#>\\[\\]()~+\\-!|=:;.,/\\\\<]', ' ', text), flags=re.U)
 
 
-def search_text(markdown: str, limit: int) -> str:
+def search_text(markdown: str, limit: int | None) -> str:
     """The text of a post in the search index: what the website shows, with its
     punctuation. The index held the bare words, and the passage under a search
     hit, cut from them, read "zeigen Titel kurze Beschreibung" (HB-45). The
     bare words were cut at the limit; the text ends with the word they ended
-    with, so no word that was found is lost."""
-    words = rendered_reading(markdown)[0]
+    with, so no word that was found is lost. A word of symbols (emojis) counts them, a dash nothing, and the text
+    stops at twice the limit: thousands of emojis or one word of 100,000 letters went in whole (WS-002).
+    Without a limit the whole text: the website search found nothing after the first 8000 characters (W109-03).
+    Captions and code blocks are in it: the website shows them, and the search found neither (W111-03, W111-04)."""
+    words = rendered_reading(markdown)[2]
     text = ' '.join(words)
-    if len(text) <= limit:
+    if limit is None or len(text) <= limit:
         return text
     kept = bare = 0
     for word in words:
         if bare >= limit:
             break
         kept += 1
-        bare += sum(len(part) + 1 for part in bare_words(word))
-    return ' '.join(words[:kept])
+        bare += sum(len(part) + 1 for part in bare_words(word)) or ((symbols := sum(unicodedata.category(char)[0] == 'S' for char in word)) and symbols + 1)
+    return ' '.join(words[:kept])[:2 * limit]
 
 
 def _named_refs(rendered: str) -> list[tuple[str, str]]:
@@ -370,3 +420,46 @@ def caption_refs(caption: str) -> tuple[str, ...]:
     (FB-1): a picture in it is only its alt text."""
     from .public_render import featured_caption_html
     return _refs_of(featured_caption_html({'featured_image_caption': caption}))
+
+
+def shown_featured_caption(post: dict[str, Any], config: dict[str, Any]) -> str:
+    """The caption of the featured image as the post page shows it: only where
+    that page shows the picture (featured_image_html), else ''."""
+    from .config import yes
+    caption = str(post.get('featured_image_caption') or '')
+    return caption if caption.strip() and str(post.get('featured_image') or '').strip() and yes(config.get('show_featured_image_post')) else ''
+
+
+def featured_caption_search_text(post: dict[str, Any], config: dict[str, Any]) -> str:
+    """The words of that caption for the website search: shown above the text,
+    it was not found (W112-01)."""
+    from .public_render import featured_caption_html
+    caption = shown_featured_caption(post, config)
+    return ' '.join(_search_words(featured_caption_html({'featured_image_caption': caption}, config))) if caption else ''
+
+
+def refused_address_notes(posts: list[dict[str, Any]], pages: list[dict[str, Any]], config: dict[str, Any]) -> list[tuple[str, str]]:
+    """(Note, file) for each link or image of the website that leads nowhere: an
+    address the website writes as # (markdown.safe_url), such as ../about/ or
+    javascript:. It was written so without a word, and the publish check said
+    the website was ready (W111-02). Read where and as the website shows it:
+    public posts and pages, the caption of a featured image shown, the footer
+    text (a picture there is only its alt text, W112-02) and the text widgets
+    of the sidebar."""
+    from .i18n import _
+    from .markdown import safe_url
+    from .public_render import featured_caption_html, footer_text_html
+    caption_render = lambda marked: featured_caption_html({'featured_image_caption': marked}, config)
+    texts = [(str(post.get('title') or post.get('slug') or ''), f"content/{post.get('slug')}.md", post.get('body'), None) for post in posts]
+    texts += [(str(post.get('title') or post.get('slug') or ''), f"content/{post.get('slug')}.md", shown_featured_caption(post, config), caption_render) for post in posts]
+    texts += [(str(page.get('title') or page.get('slug') or ''), f"pages/{page.get('slug')}.md", page.get('body'), None) for page in pages]
+    texts.append((_('Footer text'), 'site.json', config.get('footer_text'), lambda marked: footer_text_html(marked, config)))
+    if str(config.get('sidebar_enabled') or '') == 'yes':
+        texts += [(_('Widget “{title}”').format(title=widget.get('title') or widget.get('type')), 'site.json', widget.get('text'), None)
+                  for widget in config.get('widgets') or [] if isinstance(widget, dict) and widget.get('type') in {'text', 'about'} and str(widget.get('enabled') or 'yes') == 'yes']
+    notes: list[tuple[str, str]] = []
+    for where, rel, text, render in texts:
+        for address in dict.fromkeys(place[2] for place in shown_addresses(str(text or ''), render)):
+            if address and not address.startswith('#') and safe_url(address) == '#':
+                notes.append((_('“{where}”: the link or image “{address}” leads nowhere. Werkstatt takes addresses from the root of the website such as /about/, and links with http, https, mailto, tel or sms.').format(where=where, address=address), rel))
+    return notes

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Project, stability, data-loss, and full-run checks."""
 
 from __future__ import annotations
@@ -15,10 +18,11 @@ import posixpath
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote
 
 from .check_refs import _project_check_anchor_ids, _project_check_clean_ref, _project_check_css_refs, _project_check_html_refs, _project_check_inline_css_refs, address_with_base
 from .domain import safe_urlparse
+from .domain import url_parts
 
 PROJECT_CHECK_EXTERNAL_SCHEMES = {'http', 'https'}
 PROJECT_CHECK_EXTERNAL_IGNORE_SCHEMES = {'mailto', 'tel', 'sms', 'data', 'javascript'}
@@ -210,7 +214,7 @@ def _project_check_links_elsewhere(external_links: list[dict[str, Any]], info: l
 def _project_check_base_location(config: dict[str, Any]) -> tuple[str, str, str]:
     """Host, folder and scheme of the website's address; a page of http://example.test is read as one of http, not https (PF-5)."""
     try:
-        parsed = urlparse(str(config.get('base_url') or ''))
+        parsed = url_parts(str(config.get('base_url') or ''))
         host = (parsed.netloc or '').lower()
         raw_path = unquote(parsed.path or '/').replace('\\', '/')
         normalized = posixpath.normpath('/' + raw_path.lstrip('/'))
@@ -457,6 +461,19 @@ def _project_check_link_notes(project: Path, fragment_refs: list[tuple[dict[str,
     notes = [_check_item('info', _('Media files used only in unpublished content are part of the website: {count}.').format(count=len(unpublished_only)), ', '.join(unpublished_only[:10]))] if unpublished_only else []
     return (anchor_items[:40], notes)
 
+def _backup_room_warning(project: Path, warnings: list[dict[str, str]]) -> list[dict[str, str]]:
+    """A project grown past a backup by files put in by hand, named before its backup fails (NN-03)."""
+    from .archives import archive_name_clash, backup_room
+    from .i18n import _
+    beyond, _grew, words = backup_room(project)
+    if clash := archive_name_clash(project):
+        warnings.append(_check_item('warning', clash, 'backups/'))
+        return warnings[-1:]
+    if not beyond:
+        return []
+    warnings.append(_check_item('warning', _('This project no longer fits into a backup: it holds {count} files with {size} in all, a backup holds at most {max_count} files and {max_size}. Move files out of the project folder, large downloads for example, then back it up.').format(**words), 'backups/'))
+    return warnings[-1:]
+
 def check_project(project: Path | str) -> dict[str, Any]:
     """Build and inspect the local project before publishing."""
     from .config import project_path, read_site_config, yes
@@ -494,11 +511,13 @@ def check_project(project: Path | str) -> dict[str, Any]:
     review_items = [item for item in [*draft_posts, *draft_pages] if item.get('needs_review')]
     from .config import custom_html_problems
     from .foreign_forms import unreadable_date_warnings
+    from .rendered_text import refused_address_notes
     from .routing import menu_links_not_online
     # Counted and shown alike: they stand in "Content before publishing" below (HB-40).
     content_notes = [_check_item('warning', text, rel) for text, rel in unreadable_date_warnings(project)]
     content_notes += [_check_item('warning', text, 'site.json') for text in custom_html_problems(config)]
     content_notes += [_check_item('warning', _('Menu item “{label}” is left out of the website, its target is not online: {url}').format(label=item.get('label', ''), url=item.get('url', '')), f'site.json: {menu_key}') for menu_key, item in menu_links_not_online(config, posts_all, pages_all)]
+    content_notes += [_check_item('warning', text, rel) for text, rel in refused_address_notes(posts, pages, config)]  # W111-02
     warnings.extend(content_notes)
     public = project / 'public'
     required = ['index.html', 'sitemap.xml', 'robots.txt', '404.html']
@@ -566,7 +585,7 @@ def check_project(project: Path | str) -> dict[str, Any]:
     # Without the public address the sitemap, robots.txt and the feed can only
     # carry relative addresses. Building locally works anyway, so this is a
     # warning before uploading, not an error.
-    base = urlparse(str(config.get('base_url') or '').strip())
+    base = url_parts(str(config.get('base_url') or '').strip())
     if base.scheme not in ('http', 'https') or not base.netloc:
         item = _check_item('warning', _('No public web address (base URL) is set yet. The sitemap, robots.txt and the RSS feed then contain only relative addresses, which search engines and feed readers do not accept. Enter it under Design → Website before uploading.'), 'site.json: base_url')
         warnings.append(item)
@@ -602,7 +621,7 @@ def check_project(project: Path | str) -> dict[str, Any]:
         item = _check_item('warning', _('Scheduled posts reference missing media: {count}.').format(count=len(scheduled_missing)), 'content/')
         readiness_items.append(item)
         warnings.append(item)
-    readiness_items.extend(content_notes)
+    readiness_items.extend(content_notes + _backup_room_warning(project, warnings))
     if not readiness_items:
         readiness_items.append(_check_item('ok', _('No unpublished or scheduled content is pending.'), 'content/, pages/'))
     if str(config.get('custom_head_html') or '').strip() or str(config.get('custom_body_html') or '').strip():

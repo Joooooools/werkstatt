@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """WordPress HTML/content conversion and record construction."""
 
 from __future__ import annotations
@@ -432,7 +435,7 @@ class WordPressHTMLToMarkdown(BoundedReferenceFeed, HTMLParser):
             self.block()
             start = attrs_d.get('start', '')
             if not self._too_deep():
-                self._open_frame('list', ordered=tag == 'ol', number=int(start) if start.isdigit() and len(start) < 10 else 1)
+                self._open_frame('list', ordered=tag == 'ol', number=int(start.lstrip('0') or '0') if start.isdecimal() and len(start.lstrip('0')) < 10 else 1)  # isdigit() let ² through to int() (WK-005)
         elif tag == 'li':
             self._close_to({'item'}, {'list', 'quote', 'table', 'cell'})
             owner = self._nearest('list', {'quote', 'table', 'cell'}) or self._open_frame('list', ordered=False, number=1)
@@ -471,7 +474,7 @@ class WordPressHTMLToMarkdown(BoundedReferenceFeed, HTMLParser):
             if not self._nearest('row', {'table'}):
                 self._open_frame('row', cells=[])
             span = attrs_d.get('colspan', '')
-            self._open_frame('cell', span=min(int(span), 50) - 1 if span.isdigit() and 0 < int(span) < 1000 else 0)
+            self._open_frame('cell', span=min(int(span.lstrip('0') or '0'), 50) - 1 if span.isdecimal() and len(span.lstrip('0')) < 4 and 0 < int(span.lstrip('0') or '0') else 0)  # 4301 digits int() refuses (WK-009), 0002 is 2 (WA-10)
         elif tag == 'a':
             self._close_to({'link'}, {'item', 'quote', 'cell', 'row', 'table', 'list'})
             href = attrs_d.get('href', '').strip()
@@ -873,7 +876,8 @@ def wordpress_item_record(item: ET.Element) -> dict[str, Any] | None:
     item_kind = WORDPRESS_SUPPORTED_TYPES.get(post_type)
     if not item_kind:
         return None
-    title_raw = html_unescape(child_text_local(item, 'title', '').strip())
+    from .wordpress import title_text
+    title_raw = title_text(child_text_local(item, 'title', '').strip())
     post_id = child_text_local(item, 'post_id', '').strip()
     title_missing = not bool(title_raw)
     title = title_raw or (_('Untitled (WordPress ID {id})').format(id=post_id) if post_id else _('Untitled'))

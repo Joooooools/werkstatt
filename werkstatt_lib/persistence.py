@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Settings journals, recovery, uploads, and final persistence APIs."""
 
 from __future__ import annotations
@@ -187,7 +190,7 @@ def _commit_taxonomy_operation(project: Path, files: dict[str, str], remove: Any
     """
     from .archive_io import _fsync_directory, atomic_write_text, journal_file_dates, set_file_dates, write_dated, write_with_date
     from .contracts import ProjectStateError
-    from .domain import require_contained_project_file
+    from .domain import parse_frontmatter, require_contained_project_file
     from .i18n import _
     removed = list(remove or ())
     targets: dict[str, Path] = {}
@@ -195,7 +198,9 @@ def _commit_taxonomy_operation(project: Path, files: dict[str, str], remove: Any
         if not _journal_member_allowed(op, name, files, removed):
             raise ValueError(f'invalid taxonomy journal member: {name}')
         targets[name] = require_contained_project_file(project, name)
-    if (dates := journal_file_dates(dates or {}, {name: files[name] for name in files if name not in removed})) is None:
+    # A post whose head cannot take the date it shows keeps the time of its file, the date it shows (WA-05).
+    kept = {name: targets[name].stat().st_mtime for name in files if op == 'taxonomy' and name.endswith('.md') and targets[name].is_file() and not parse_frontmatter(files[name])[0].get('date')}
+    if (dates := journal_file_dates({**kept, **dates} if isinstance(dates, dict) else dates or kept, {name: files[name] for name in files if name not in removed})) is None:
         raise ValueError('invalid taxonomy journal dates')
     old: dict[str, Any] = {name: (path.read_bytes(), path.stat().st_mtime) if path.exists() else None for name, path in targets.items()}
     journal = {'version': 1, 'op': op, 'files': dict(files), **({'remove': removed} if removed else {}), **({'dates': dates} if dates else {})}
@@ -329,10 +334,12 @@ def _recover_project_transactions(project: Path, *, for_change: bool=True) -> No
     pass for_change=False, so the interface still opens to say what is wrong.
     """
     from .domain import require_real_project_folders
-    from .import_rollback import finish_import_rollback
+    from .import_rollback import finish_import_rollback, undo_unfinished_change
     from .site_build import _recover_interrupted_restore_swap
-    # First: the journals left then belong to the import the rollback undoes (ST-05).
+    # First: the journals left then belong to the import the rollback undoes (ST-05),
+    # and so do those of an import or reset a hard stop ended (NP-01, NP-02).
     finish_import_rollback(project)
+    undo_unfinished_change(project)
     if for_change:
         require_real_project_folders(project)
     _recover_all_journals(project)
@@ -641,19 +648,13 @@ def _refuse_new_route_conflicts(project: Path, new_config: dict[str, Any]) -> No
 ALLOWED_UPLOAD_IMAGE_EXTENSIONS = SAFE_PUBLIC_IMAGE_EXTENSIONS
 ALLOWED_UPLOAD_DOWNLOAD_EXTENSIONS = SAFE_PUBLIC_DOWNLOAD_EXTENSIONS
 
-def _looks_like_allowed_image(suffix: str, data: bytes) -> bool:
-    head = data[:64]
-    if suffix in {'.jpg', '.jpeg'}:
-        return head.startswith(b'\xff\xd8\xff')
-    if suffix == '.png':
-        return head.startswith(b'\x89PNG\r\n\x1a\n')
-    if suffix == '.gif':
-        return head.startswith((b'GIF87a', b'GIF89a'))
-    if suffix == '.webp':
-        return len(head) >= 12 and head[:4] == b'RIFF' and (head[8:12] == b'WEBP')
-    if suffix == '.avif':
-        return len(head) >= 16 and head[4:8] == b'ftyp' and (b'avif' in head[8:32])
-    return False
+def _looks_like_allowed_image(suffix: str, data: Any) -> bool:
+    """Bytes, a binary file or a descriptor (read through a copy of it) that hold a picture of their kind."""
+    from .image_sizes import plausible_image
+    if not isinstance(data, (int, Path)):
+        return plausible_image(suffix, data)
+    with (data.open('rb') if isinstance(data, Path) else os.fdopen(os.dup(data), 'rb')) as handle:
+        return plausible_image(suffix, handle)
 
 class _UploadSource:
     """A path upload, held open from its check until it is stored.
@@ -755,7 +756,7 @@ def _validated_upload(project: Path, kind: str, filename: str, data: 'bytes | by
         if kind == 'images':
             if suffix not in ALLOWED_UPLOAD_IMAGE_EXTENSIONS:
                 raise ValueError(_('Image upload only allows JPG, PNG, GIF, WebP or AVIF.'))
-            if not _looks_like_allowed_image(suffix, head):
+            if not _looks_like_allowed_image(suffix, source.fd if source is not None else payload):
                 raise ValueError(_('The file does not match the allowed image format.'))
         elif suffix not in ALLOWED_UPLOAD_DOWNLOAD_EXTENSIONS:
             raise ValueError(_('Download file type not allowed. Allowed: {types}.').format(types=', '.join(sorted(s[1:].upper() for s in ALLOWED_UPLOAD_DOWNLOAD_EXTENSIONS))))
@@ -769,6 +770,7 @@ def _validated_upload(project: Path, kind: str, filename: str, data: 'bytes | by
 def _store_upload(project: Path, kind: str, filename: str, data: bytes, source: '_UploadSource | None', *, consume_source: bool) -> str:
     from .application import unique_media_target
     from .archive_io import atomic_write_bytes
+    from .archives import require_backup_room
     from .config import _portable_note_created
     from .domain import require_contained_path, sanitize_filename
     from .locking import _build_process_lock
@@ -782,6 +784,7 @@ def _store_upload(project: Path, kind: str, filename: str, data: bytes, source: 
         target_dir.mkdir(parents=True, exist_ok=True)
         target = unique_media_target(project, target_dir / safe)
         require_contained_path(project, target_dir, target)
+        require_backup_room(project, {target.relative_to(project).as_posix(): len(data) if source is None else source.size})
         if source is None:
             atomic_write_bytes(target, data)
         elif consume_source:
@@ -866,7 +869,7 @@ def _consume_into_place(source: '_UploadSource', target: Path, kind: str, suffix
             raise ValueError(_('The file is empty.'))
         if info.st_size > MAX_PROJECT_FILE_BYTES:
             raise OverflowError(_('The file is too large. Maximum allowed: {mb} MB per file.').format(mb=MAX_PROJECT_FILE_BYTES // MIB))
-        if kind == 'images' and (not _looks_like_allowed_image(suffix, os.read(fd, 64))):
+        if kind == 'images' and (not _looks_like_allowed_image(suffix, fd)):
             raise ValueError(_('The file does not match the allowed image format.'))
         # Uploaded media is user data like everything else in the project; the
         # published copy under public/ is what gets the readable mode.
@@ -917,24 +920,21 @@ def _copy_upload_into_place(source: '_UploadSource', target: Path, kind: str, su
     tmp = Path(tmp_name)
     try:
         copied = 0
-        head = b''
         source.rewind()
         with os.fdopen(fd, 'wb') as out:
             while True:
                 chunk = source.read(1024 * 1024)
                 if not chunk:
                     break
-                if not head:
-                    head = chunk[:64]
                 copied += len(chunk)
                 if copied > MAX_PROJECT_FILE_BYTES:
                     raise OverflowError(_('The file is too large. Maximum allowed: {mb} MB per file.').format(mb=MAX_PROJECT_FILE_BYTES // MIB))
                 out.write(chunk)
             if not copied:
                 raise ValueError(_('The file is empty.'))
-            if kind == 'images' and (not _looks_like_allowed_image(suffix, head)):
-                raise ValueError(_('The file does not match the allowed image format.'))
             out.flush()
+            if kind == 'images' and (not _looks_like_allowed_image(suffix, tmp)):
+                raise ValueError(_('The file does not match the allowed image format.'))
             os.fsync(out.fileno())
         # Same durability as every other atomic write in the project: the file
         # data alone is not enough, the directory entry has to reach the disk

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """WordPress WXR/XML safety, parsing, and low-level normalization."""
 
 from __future__ import annotations
@@ -15,10 +18,11 @@ from html.parser import HTMLParser
 
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote
 
 from .html_reading import BoundedReferenceFeed, attribute_unescape, html_unescape
 from .defaults import IMAGE_IMPORT_EXTENSIONS
+from .domain import url_parts
 
 WORDPRESS_SHORTCODE_RE = re.compile('\\[(?!/?(?:caption|embed|gallery)\\b|WordPress[ -])([a-zA-Z][a-zA-Z0-9_-]*)(?:\\s[^\\]]{0,2000})?\\](?:[\\s\\S]{0,2000}?\\[/\\1\\])?', re.S)
 WORDPRESS_MEDIA_EXTENSIONS = IMAGE_IMPORT_EXTENSIONS | {'.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.zip', '.txt', '.rtf', '.csv', '.mp3', '.mp4', '.webm', '.ogg', '.wav', '.mov'}
@@ -103,7 +107,7 @@ def wordpress_ref_path(ref: str) -> str:
     if not raw:
         return ''
     try:
-        parsed = urlparse(raw)
+        parsed = url_parts(raw)
         path = parsed.path or raw
     except Exception:
         path = raw
@@ -113,9 +117,9 @@ def wordpress_ref_path(ref: str) -> str:
 def wordpress_upload_key_from_ref(ref: str) -> str:
     raw = html_unescape(str(ref or '').strip())
     try:
-        parsed = urlparse(raw)
+        parsed = url_parts(raw)
     except Exception:
-        parsed = urlparse('')
+        parsed = url_parts('')
     path = wordpress_ref_path(raw).lstrip('/')
     if not path:
         return ''
@@ -373,7 +377,31 @@ class _HtmlText(BoundedReferenceFeed, HTMLParser):
         if not self.hidden:
             self.parts.append(data)
 
-def strip_html_text(value: str) -> str:
+# Inline elements: in a title they stand inside a word, "Mark<sup>up</sup>" is one word (L-02).
+_INLINE_TAGS = frozenset({'a', 'abbr', 'b', 'bdi', 'bdo', 'cite', 'code', 'data', 'del', 'dfn', 'em', 'i', 'ins', 'kbd', 'mark', 'q', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var'})
+
+class _TitleText(_HtmlText):
+    """The text of a title: an inline element separates nothing."""
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag not in _INLINE_TAGS:
+            super().handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in _INLINE_TAGS:
+            super().handle_endtag(tag)
+
+_TITLE_MARKUP_RE = re.compile('<(?:/?[a-zA-Z]|[!?])')
+
+def title_text(value: str) -> str:
+    """A WordPress title as WordPress shows it. Markup in a title is HTML there ("Title <em>With</em> Markup"); taken
+    over as text, the website showed the tags (L-02). Entities are decoded as before; "a < b" stays text. A title
+    without markup is taken over exactly as before, its spaces included; in one with markup only the spaces HTML
+    folds are folded, a no-break space stays (L-10)."""
+    if not _TITLE_MARKUP_RE.search(value):
+        return html_unescape(value)
+    return strip_html_text(value, _TitleText, html_spaces=True)
+
+def strip_html_text(value: str, reader: type[_HtmlText] = _HtmlText, html_spaces: bool = False) -> str:
     """The text of HTML as a browser shows it, on one line. Read by an HTML
     parser: patterns of a bounded length left a long comment, a comment with
     a ">" in it or a long script in the text, and an excerpt became the
@@ -382,12 +410,14 @@ def strip_html_text(value: str) -> str:
     # A comment left open runs to the end, as in a browser, under every Python.
     if text.rfind('<!--') > text.rfind('-->'):
         text += '-->'
-    parser = _HtmlText()
+    parser = reader()
     parser.feed(text)
     # So does a tag left open at the end: it is no text. One Python dropped it, another wrote it out (TP-19).
     if re.match('</?[a-zA-Z]|<[!?]', parser.rawdata):
         parser.rawdata = ''
     parser.close()
+    if html_spaces:
+        return re.sub('[ \t\n\r\f]+', ' ', ''.join(parser.parts)).strip(' \t\n\r\f')
     return re.sub('\\s+', ' ', ''.join(parser.parts)).strip()
 
 def markdown_escape_label(value: str) -> str:
@@ -407,9 +437,9 @@ def wordpress_url_keys(ref: str) -> list[str]:
         return []
     keys: list[str] = []
     try:
-        parsed = urlparse(raw)
+        parsed = url_parts(raw)
     except Exception:
-        parsed = urlparse('')
+        parsed = url_parts('')
     query = parsed.query or ''
     if query:
         for pattern in ['(?:^|&)p=(\\d+)(?:&|$)', '(?:^|&)page_id=(\\d+)(?:&|$)']:
@@ -477,7 +507,7 @@ def map_wordpress_link(href: str, link_map: dict[str, str]) -> str:
     try:
         # The address is decoded already, as the attribute was read: decoded again,
         # "#a&amp;copy=2" became "#a\u00a9=2" in the written link (PK-1).
-        parsed = urlparse(str(href or '').strip())
+        parsed = url_parts(str(href or '').strip())
     except ValueError:
         return href
     if _foreign_link(parsed, link_map):

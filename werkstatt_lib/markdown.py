@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Markdown parsing, sanitization, and safe HTML generation."""
 
 from __future__ import annotations
@@ -11,13 +14,14 @@ import re
 from .html_reading import TAG_END_RE, BoundedReferenceFeed, attribute_unescape, escape_attribute_value, html_unescape, quoted_attributes
 from .url_reading import URL_EDGE
 from .image_sizes import size_attributes
-from .markdown_figures import _HEADING_IDS, _paragraphs_around_figures, heading_id_attribute, image_placement_given, nest_inline_tags, outside_code_spans, split_heading_id, target_end_after_title, without_notes
+from .markdown_figures import _CELL_PIPE_RE, _HEADING_IDS, _paragraphs_around_figures, _quote_marks, heading_id_attribute, comment_free_lines, image_placement_given, nest_inline_tags, note_code, outside_code_spans, split_heading_id, target_end_after_title, without_notes
 
 
 from html.parser import HTMLParser
 
 from typing import Any
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import quote, unquote
+from .domain import url_parts
 
 def _safe_relative_url(raw: str) -> bool:
     try:
@@ -27,7 +31,7 @@ def _safe_relative_url(raw: str) -> bool:
     if '\x00' in decoded or decoded.startswith('//'):
         return False
     try:
-        parsed = urlparse(decoded)
+        parsed = url_parts(decoded)
     except ValueError:
         return False
     if parsed.scheme or parsed.netloc:
@@ -48,13 +52,13 @@ def safe_url(url: str) -> str:
     if lowered.startswith('#'):
         return html.escape(raw, quote=True)
     try:
-        parsed = urlparse(raw)
+        parsed = url_parts(raw)
     except Exception:
         return '#'
     if parsed.scheme:
         if parsed.scheme.lower() in {'http', 'https'} and parsed.netloc:
             return html.escape(raw, quote=True)
-        if parsed.scheme.lower() == 'mailto' and '@' in parsed.path and (not parsed.netloc):
+        if (parsed.scheme.lower() == 'mailto' and '@' in parsed.path or parsed.scheme.lower() in {'tel', 'sms'} and parsed.path) and (not parsed.netloc):  # tel:, sms: W111-02
             return html.escape(raw, quote=True)
         return '#'
     if parsed.netloc or raw.startswith(('//', '\\')):
@@ -126,7 +130,7 @@ class SafeWidgetHTMLParser(BoundedReferenceFeed, HTMLParser):
                     raise ValueError(_('HTML widget loading behavior is invalid.'))
                 out.append((name, value))
                 continue
-        return ''.join((f' {name}="{escape_attribute_value(value)}"' for name, value in out if value))
+        return ''.join((f' {name}="{escape_attribute_value(value)}"' for name, value in out if value or name == 'alt'))  # alt="": a picture for decoration only (WKA-02)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         from .i18n import _
@@ -447,7 +451,8 @@ def inline_markdown(text: str, config: dict[str, Any] | None=None, *, images: bo
     # tag had white space; inside the tag it is white space again. An HTML
     # link shown in inline code stays as written (PB-6).
     text = outside_code_spans(text, MARKDOWN_CODE_SPAN_RE, lambda value: LEGACY_ANCHOR_RE.sub(_legacy_anchor_to_markdown, re.sub('<a\\b[^>]{0,1000}>', lambda m: _as_space(m.group(0)), value, flags=re.I)))
-    text = html.escape(text, quote=False)
+    # The marks of a hidden comment are no text; a NUL of the text is U+FFFD, no mark of this reader (NG-02).
+    text = html.escape(re.sub('\x00BR\x00|\x00', lambda found: found.group(0) if len(found.group(0)) > 1 else '\ufffd', text.replace('\x1a', '')), quote=False)
     code_spans: list[str] = []
     code_texts: list[str] = []
 
@@ -455,6 +460,7 @@ def inline_markdown(text: str, config: dict[str, Any] | None=None, *, images: bo
         code = _as_space(m.group(2))
         if len(code) > 2 and code[0] == ' ' and code[-1] == ' ' and code.strip():
             code = code[1:-1]
+        note_code(code)
         code_spans.append(f'<code>{code}</code>')
         code_texts.append(html_unescape(code))
         return f'\x00CODE{len(code_spans) - 1}\x00'
@@ -552,7 +558,8 @@ def inline_markdown(text: str, config: dict[str, Any] | None=None, *, images: bo
             # of a link with a size or alignment is an image block (JP-9).
             images: list[tuple[str, str, str]] = []
             rest = _replace_markdown_links_and_images(label, image_renderer=lambda *found: images.append(found) or '\x00IMG\x00', link_renderer=lambda text, _target, _attrs: text)
-            if rest.strip() == '\x00IMG\x00' and image_placement_given(html_unescape(escapes_as_source(_as_space(images[0][2])))):
+            # A caption makes it an image block too: written by hand it was lost (W110-03).
+            if rest.strip() == '\x00IMG\x00' and (image_placement_given(html_unescape(escapes_as_source(_as_space(images[0][2])))) or _parse_image_target(escapes_as_source(_as_space(images[0][1])))[1]):
                 return img_repl(*images[0], link_open=link_open)
             label = _replace_markdown_links_and_images(label, image_renderer=linked_image, link_renderer=lambda text, _target, _attrs: text)
         return _shield(link_open) + label + _shield('</a>')
@@ -594,9 +601,13 @@ def _looks_like_table_row(line: str) -> bool:
     return any(_table_cells(stripped))
 
 def _looks_like_table_body_row(line: str) -> bool:
-    """A row inside a table: any cell may be empty, and a short row is filled up."""
+    """A row inside a table: any cell may be empty, and a short row is filled up. A heading, a quote or a list item begins
+    a block of its own, | in it or not: "## Obst | Gemüse" was a row (NE-02). A line that would open a fence, after
+    quote marks too, stays a row: as a fence its comment showed (VA-01)."""
     stripped = line.strip()
-    return '|' in stripped and (not stripped.startswith('!'))
+    if '|' not in stripped or stripped.startswith('!') or _code_fence(line[_quote_marks(line)[1]:]):
+        return '|' in stripped and not stripped.startswith('!')
+    return not (stripped.startswith('>') or _HEADING_RE.match(stripped) or _LIST_ITEM_RE.match(line.expandtabs(4)))  # a tab as the editor reads it (NE-07)
 
 def _looks_like_table_separator(line: str) -> bool:
     stripped = line.strip()
@@ -606,8 +617,12 @@ def _looks_like_table_separator(line: str) -> bool:
     return bool(cells) and all((re.match('^:?-+:?$', cell or '') for cell in cells))
 
 def _table_cells(line: str) -> list[str]:
-    """The cells of a table line; a pipe with a backslash is a pipe in a cell."""
-    cells = re.split('(?<!\\\\)\\|', line.strip())
+    """The cells of a table line; a pipe with a backslash is a pipe in a cell, one with two parts them (WD-02)."""
+    stripped, cells, start = line.strip(), [], 0
+    for pipe in _CELL_PIPE_RE.finditer(stripped):
+        cells.append(stripped[start:pipe.end() - 1])
+        start = pipe.end()
+    cells.append(stripped[start:])
     if len(cells) > 1 and not cells[0].strip():
         cells = cells[1:]
     if len(cells) > 1 and not cells[-1].strip():
@@ -675,9 +690,14 @@ _CODE_FENCE_RE = re.compile('^( *)(`{3,}|~{3,})[ \\t]*(.*?)[ \\t]*$')
 # A list item: indentation, marker (with the number of a numbered item) and text.
 _BREAK_AT_FIGURE_RE = re.compile('<br>\\n(?=<figure\\b)|(?<=</figure>)<br>\\n')
 _LIST_ITEM_RE = re.compile('^( *)([-*+]|(\\d{1,9})[.)])\\s+(.*\\S)\\s*$')
+# A rule and a heading, read from a stripped line; the comment reading uses them too (mask_comments).
+_HR_RE = re.compile('^([-*_])(?:[ \\t]*\\1){2,}$')
+_HEADING_RE = re.compile('^(#{1,6})\\s+(.+)$')
+_FIGURE_RE = re.compile('<figure\\b.*?</figure>', re.S)
+_TABLE_FILL_LIMIT = 10_000
 
 def markdown_to_html(markdown: str, config: dict[str, Any] | None=None) -> str:
-    config = config or {}
+    config, markdown = config or {}, str(markdown or '').replace('\x00', '\ufffd')  # "\x00ESC999\x00" of a file: a server error (NG-02)
     if str(config.get('show_missing_media_placeholders') or 'no').lower() != 'yes':
         markdown = strip_public_missing_media_markers(markdown)
     used_ids = _HEADING_IDS.set(set())
@@ -689,18 +709,9 @@ def markdown_to_html(markdown: str, config: dict[str, Any] | None=None) -> str:
 # Deep enough for any quote written by hand, flat enough for the call stack.
 _MAX_QUOTE_DEPTH = 16
 
-def _unclosed_comment_start(text: str) -> int:
-    """Where a comment opens in ``text`` without closing in it, else -1."""
-    position = 0
-    while (opener := text.find('<!--', position)) >= 0:
-        close = text.find('-->', opener + 4)
-        if close < 0:
-            return opener
-        position = close + 3
-    return -1
-
-def _markdown_blocks(markdown: str, config: dict[str, Any], depth: int) -> str:
-    lines = markdown.replace('\r\n', '\n').split('\n')
+def _markdown_blocks(markdown: str, config: dict[str, Any], depth: int, read: list[str] | None = None) -> str:
+    # The comments the website hides are read once, for the whole text; a quote's lines come read, as the lines read.
+    lines = read if read is not None else comment_free_lines(markdown) if depth == 0 else markdown.replace('\r\n', '\n').split('\n')
     out: list[str] = []
     paragraph: list[str] = []
     in_code = False
@@ -715,14 +726,14 @@ def _markdown_blocks(markdown: str, config: dict[str, Any], depth: int) -> str:
     def flush_paragraph() -> None:
         nonlocal paragraph
         if paragraph:
-            out.append(_paragraphs_around_figures(_inline_with_line_breaks([p.strip() for p in paragraph], config)))
+            out.append(_paragraphs_around_figures(_inline_with_line_breaks([p.replace('\x1a', '').strip() for p in paragraph], config)))
             paragraph = []
 
     def flush_item_text(level: dict[str, Any]) -> None:
         if level['text']:
             rendered = _BREAK_AT_FIGURE_RE.sub('\n', _inline_with_line_breaks(level['text'], config))
             if level['paragraph']:
-                out.append('<p>' + rendered + '</p>')
+                out.append(_paragraphs_around_figures(rendered))  # a picture in it is a block of its own, as in a paragraph (NG-01)
             elif len(out) - 1 == level['item'] and out[-1] == '<li>':
                 out[-1] = '<li>' + rendered
             else:
@@ -795,9 +806,12 @@ def _markdown_blocks(markdown: str, config: dict[str, Any], depth: int) -> str:
             rows.append(_table_cells(lines[i]))
             i += 1
         col_count = max([len(header)] + [len(row) for row in rows])
+        # Short rows are filled up to the widest one - unless that would add more empty cells than a page can
+        # carry: 6 KB of uneven rows made 2.9 MB of HTML (WK-002). Then each row keeps its own cells.
+        filled = col_count * (len(rows) + 1) - len(header) - sum(len(row) for row in rows) <= _TABLE_FILL_LIMIT
 
         def pad(cells: list[str]) -> list[str]:
-            return cells + [''] * (col_count - len(cells))
+            return cells + [''] * (col_count - len(cells)) if filled else cells
         marks = _table_cells(lines[start_index + 1])
 
         def cell(name: str, column: int, text: str) -> str:
@@ -818,7 +832,6 @@ def _markdown_blocks(markdown: str, config: dict[str, Any], depth: int) -> str:
         parts.append('</table>')
         out.append(''.join(parts))
         return i
-    last_comment_end = max((index for index, text in enumerate(lines) if '-->' in text), default=-1)
     i = 0
     while i < len(lines):
         raw = lines[i]
@@ -826,6 +839,7 @@ def _markdown_blocks(markdown: str, config: dict[str, Any], depth: int) -> str:
         fence = _code_fence(line)
         if in_code:
             if _closes_code_fence(fence, code_mark):
+                note_code(code_lang + '\n'.join(code_lines))
                 code = html.escape('\n'.join(code_lines))
                 cls = f' class="language-{html.escape(code_lang, quote=True)}"' if code_lang else ''
                 out.append(f'<pre><code{cls}>{code}</code></pre>')
@@ -856,44 +870,35 @@ def _markdown_blocks(markdown: str, config: dict[str, Any], depth: int) -> str:
                     close_list()
             i += 1
             continue
-        if stripped.startswith('<!--') and i <= last_comment_end:
-            comment_end = i
-            while comment_end < len(lines) and '-->' not in lines[comment_end]:
-                comment_end += 1
-            if comment_end < len(lines):
-                # Text after the closing of a comment of several lines is a paragraph (G3G-1);
-                # the editor reads it the same way (markdownWithoutCode). A comment opened
-                # on that line and closed later hides its lines too, after a comment of
-                # several lines (G4-1) and after one of a single line as well (N3-A).
-                rest = lines[comment_end].split('-->', 1)[1]
-                opener = _unclosed_comment_start(rest)
-                if comment_end > i or not rest.strip() or opener >= 0:
-                    flush_paragraph()
-                    if opener >= 0:
-                        lines[comment_end] = rest[opener:]
-                        rest = rest[:opener]
-                    if rest.strip():
-                        paragraph.append(rest)
-                    i = comment_end if opener >= 0 else comment_end + 1
-                    continue
+        # A heading, a rule or a table indented under a list item stays in it, as a fence or a quote does (WD-03).
+        indent = len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip(' '))
         if _table_starts_at(lines, i):
             flush_paragraph()
-            close_list()
+            enter_item_or_close_list(indent)
             i = render_table(i)
             continue
-        if re.match('^([-*_])(?:[ \\t]*\\1){2,}$', stripped):
+        if _HR_RE.match(stripped):
             flush_paragraph()
-            close_list()
+            enter_item_or_close_list(indent)
             out.append('<hr>')
             i += 1
             continue
-        m = re.match('^(#{1,6})\\s+(.+)$', stripped)
+        m = _HEADING_RE.match(stripped)
         if m:
             flush_paragraph()
-            close_list()
+            enter_item_or_close_list(indent)
             level = len(m.group(1))
             text, anchor = split_heading_id(m.group(2).strip())
-            out.append(f'<h{level}{heading_id_attribute(anchor)}>' + inline_markdown(text, config) + f'</h{level}>')
+            # A picture is a block of its own, as in a paragraph: inside the heading it made invalid HTML
+            # (WK-003). It follows the heading, in its order; a heading of a picture alone keeps its alt text. A
+            # picture in a link stays in the heading, and is what it shows: read as empty, it became its alt text (WK-006).
+            rendered = inline_markdown(text, config)
+            figures = _FIGURE_RE.findall(rendered)
+            shown = re.sub('\\s*<figure\\b.*?</figure>\\s*', ' ', rendered, flags=re.S).strip() if figures else rendered
+            if figures and not re.sub('<[^>]*>', '', shown).strip() and '<img' not in shown:
+                shown = inline_markdown(text, config, images=False)
+            out.append(f'<h{level}{heading_id_attribute(anchor)}>' + shown + f'</h{level}>')
+            out.extend(figures)
             i += 1
             continue
         if stripped.startswith('>'):
@@ -941,6 +946,7 @@ def _markdown_blocks(markdown: str, config: dict[str, Any], depth: int) -> str:
         paragraph.append(raw)
         i += 1
     if in_code:
+        note_code(code_lang + '\n'.join(code_lines))
         code = html.escape('\n'.join(code_lines))
         cls = f' class="language-{html.escape(code_lang, quote=True)}"' if code_lang else ''
         out.append(f'<pre><code{cls}>{code}</code></pre>')

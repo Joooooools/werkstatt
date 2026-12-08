@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Pure value normalization, validation, URLs, dates, and front matter."""
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ import unicodedata
 
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import ParseResult, unquote, urlsplit
 
 from .defaults import PAGE_STATUSES_PUBLIC, PRIVATE_STATUSES
 
@@ -77,7 +80,7 @@ def require_real_project_folders(project: Path) -> None:
 
 def sanitize_filename(name: str) -> str:
     from .archive_io import _is_windows_reserved_component
-    raw = str(name or '').replace('/', '-').replace('\\', '-')
+    raw = unicodedata.normalize('NFC', str(name or '')).replace('/', '-').replace('\\', '-')  # Safari hands names over as NFD (V102-07)
     raw_suffix = Path(raw).suffix
     raw_stem = raw[:-len(raw_suffix)] if raw_suffix else raw
     replacements = {'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'ß': 'ss', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'æ': 'ae', 'ø': 'oe', 'å': 'a', 'Æ': 'Ae', 'Ø': 'Oe', 'Å': 'A'}
@@ -161,12 +164,21 @@ def slugify(text: str) -> str:
         return 'beitrag'
     return 'beitrag-' + hashlib.sha256(raw.encode('utf-8')).hexdigest()[:8]
 
+def url_parts(url: Any, scheme: str='', allow_fragments: bool=True) -> Any:
+    """urlparse, but a ";" stays in the path. urlparse splits it off the last
+    segment as "parameters", which no web server does with a file: the file
+    a;b.png was read as "a", refused locally and left out of the build (WS-04)."""
+    # urlsplit keeps the path whole; a ";" at its end, with nothing behind it,
+    # was lost as an empty parameter and "tail.png;" served "tail.png" (WS-12).
+    split = urlsplit(url, scheme, allow_fragments)
+    return ParseResult(split.scheme, split.netloc, split.path, '', split.query, split.fragment)
+
 def safe_urlparse(ref: Any) -> Any:
     """The parts of an address. Text can hold anything: one like http://[broken has none."""
     try:
-        return urlparse(str(ref or ''))
+        return url_parts(str(ref or ''))
     except ValueError:
-        return urlparse('')
+        return url_parts('')
 
 def import_slug(text: str) -> str:
     """Slugify a slug that came from a foreign export, keeping it portable.
@@ -409,13 +421,14 @@ def require_string_field(data: dict[str, Any], key: str, label: str, *, default:
         value = default
     if not isinstance(value, str):
         raise ValueError(_('{label} must be a text.').format(label=label))
-    value = value.replace('\x00', '')
-    value = value.replace('\r', '').strip() if key != 'body' else value.replace('\r', '')
+    value = value.replace('\x00', '').replace('\r\n', '\n').replace('\r', '\n')  # a lone CR ends a line too: removed, it joined paragraphs (WA-04)
+    value = value.strip() if key != 'body' else value
     if not allow_empty and (not value.strip()):
         raise ValueError(_('{label} must not be empty.').format(label=label))
-    # A stored value sent back unchanged stays as long as it is: an import may bring a longer one, and
-    # it blocked every later edit of the entry (PN-4). What is typed anew keeps the limit.
-    if len(value) > max_length and (kept is None or ' '.join(value.split()) != ' '.join(str(kept).split())):
+    # A stored value may stay as long as it is, or get shorter: an import may bring a longer one, and it
+    # blocked every later edit of the entry (PN-4, WS-001). What grows past the limit is refused, counted as written:
+    # counted without its blanks, "A B" grew by two million of them (WS-004).
+    if len(value) > max_length and (kept is None or len(value) > len(str(kept))):
         raise ValueError(_('{label} is too long.').format(label=label))
     return value
 
@@ -430,10 +443,12 @@ def require_optional_boolish(data: dict[str, Any], key: str) -> None:
     raise ValueError(_('{key} must be true/false.').format(key=key))
 
 def reject_tag_line_breaks(tag: str) -> str:
-    """A tag is one line of the tag list; refuse a line break inside it (U-02)."""
+    """A tag is one line of the tag list; refuse a line break inside it (U-02) and a character tags.json cannot hold (NG-03)."""
     from .i18n import _
     if '\n' in tag or '\r' in tag:
         raise ValueError(_('A tag must not contain a line break.'))
+    if re.search('[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]', tag):
+        raise ValueError(_('A tag must not contain a control character.'))
     return tag
 
 def parse_tags_strict(value: Any) -> list[str]:
@@ -722,7 +737,7 @@ def _parsed_http_url(value: Any) -> Any | None:
         decoded = unquote(raw)
         if any((ord(char) < 32 for char in decoded)):
             return None
-        parsed = urlparse(raw)
+        parsed = url_parts(raw)
         port = parsed.port
     except Exception:
         return None
@@ -758,7 +773,8 @@ def require_base_url_or_empty(value: Any, label: str) -> str:
     if not raw:
         return ''
     parsed = _parsed_http_url(raw)
-    if parsed is None or parsed.query or parsed.fragment:
+    # A bare ? or # counts too: kept, every address of the website began with it (WK-001).
+    if parsed is None or parsed.query or parsed.fragment or '?' in raw or '#' in raw:
         raise ValueError(_('{label} must be a complete website address without a query or fragment.').format(label=label))
     # The address goes into feed.xml and sitemap.xml as it is. With a character
     # XML forbids, the build reported success with a sitemap no XML reader
@@ -770,7 +786,7 @@ def require_base_url_or_empty(value: Any, label: str) -> str:
 def require_public_link_url_or_empty(value: Any, label: str) -> str:
     """Strict link check for saved navigation targets.
 
-    Allowed are local relative paths, fragment links, mailto and http/https.
+    Allowed are local relative paths, fragment links, mailto, tel, sms (W111-02) and http/https.
     Dangerous schemes, or ones unsuitable for a local offline app, such as
     javascript:, data: and file: are not silently rewritten to #, but
     rejected visibly on save.
@@ -789,16 +805,16 @@ def require_public_link_url_or_empty(value: Any, label: str) -> str:
     if raw.startswith('#'):
         return raw
     try:
-        parsed = urlparse(raw)
+        parsed = url_parts(raw)
     except Exception as exc:
         raise ValueError(_('{label} is not a valid link.').format(label=label)) from exc
     scheme = parsed.scheme.lower()
     if scheme:
         if scheme in {'http', 'https'} and is_http_url(raw):
             return raw
-        if scheme == 'mailto' and parsed.path and ('@' in parsed.path) and (not parsed.netloc):
+        if (scheme == 'mailto' and ('@' in parsed.path) or scheme in {'tel', 'sms'}) and parsed.path and (not parsed.netloc):
             return raw
-        raise ValueError(_('{label} may only use local paths, mailto:, http:// or https://.').format(label=label))
+        raise ValueError(_('{label} may only use local paths, mailto:, tel:, sms:, http:// or https://.').format(label=label))
     if parsed.netloc or raw.startswith(('//', '\\')) or (not _safe_relative_url(raw)):
         raise ValueError(_('{label} does not contain an allowed local path.').format(label=label))
     return raw
@@ -822,7 +838,7 @@ def require_public_asset_url_or_empty(value: Any, label: str) -> str:
     if len(raw) > 4096:
         raise ValueError(_('{label} is too long.').format(label=label))
     try:
-        parsed = urlparse(raw)
+        parsed = url_parts(raw)
     except Exception as exc:
         raise ValueError(_('{label} is not a valid link.').format(label=label)) from exc
     scheme = parsed.scheme.lower()
@@ -841,15 +857,15 @@ def _is_public_asset_url(value: Any) -> bool:
     except ValueError:
         return False
 
-def file_modified_timestamp(file: Path) -> str:
+def file_modified_timestamp(file: Path | float) -> str:
+    """The time of ``file``, or the time ``file`` is, as a post or page without a date shows it."""
     try:
-        return _dt.datetime.fromtimestamp(file.stat().st_mtime).replace(second=0, microsecond=0).isoformat(timespec='minutes')
+        return _dt.datetime.fromtimestamp(file if isinstance(file, (int, float)) else file.stat().st_mtime).replace(second=0, microsecond=0).isoformat(timespec='minutes')
     except Exception:
         return now_timestamp()
 
 _FRONTMATTER_UNESCAPES = {'n': '\n', 'r': '\r', 't': '\t', '\\': '\\', '"': '"', "'": "'"}
 _FRONTMATTER_ESCAPES = {'\\': '\\\\', '"': '\\"', '\n': '\\n', '\r': '\\r', '\t': '\\t'}
-
 
 def unquote_frontmatter_value(value: str) -> str:
     """Read one front matter value, undoing a quoted form if there is one.
@@ -877,7 +893,6 @@ def unquote_frontmatter_value(value: str) -> str:
         out.append(char)
         index += 1
     return ''.join(out)
-
 
 def quote_frontmatter_value(value: str) -> str:
     """Render one front matter value so that reading it back returns it exactly, here and in any YAML reader.
@@ -922,6 +937,8 @@ def parse_frontmatter(raw: str) -> tuple[dict[str, str], str]:
     # the text. Left in place, the head went unrecognised, and an import of
     # an own export brought the entry without its head (GP-A01).
     raw = raw[1:] if raw.startswith('\ufeff') else raw
+    # Read as it is shown and saved: a lone CR ends a line too (WA-03, WA-04), with a head or without one.
+    raw = raw.replace('\r\n', '\n').replace('\r', '\n')
     toml = TOML_HEAD_RE.match(raw)
     if toml:
         return (toml_head_fields(toml.group(1)), (toml.group(2) or '').strip('\n'))

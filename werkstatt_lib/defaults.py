@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Immutable/default configuration data and shared domain constants."""
 
 from __future__ import annotations
@@ -9,7 +12,9 @@ import re
 from typing import Any
 
 
-FRONTMATTER_RE = re.compile('^---\\s*\\n(.*?)\\n---\\s*\\n?(.*)$', re.S)
+# A head between two --- lines, each ended by LF, CRLF or CR (WA-03); the text starts right after the closing
+# line - \\s* there took the indentation of its first line along (WA-01).
+FRONTMATTER_RE = re.compile('^---[ \\t]*(?:\\r\\n|\\r|\\n)(.*?)(?:\\r\\n|\\r|\\n)---[ \\t]*(?:(?:\\r\\n|\\r|\\n)|$)(.*)$', re.S)
 MARKDOWN_IMPORT_EXTENSIONS = {'.md', '.markdown', '.mdown'}
 IMAGE_IMPORT_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif'}
 IGNORED_IMPORT_FILES = {'.DS_Store', 'Thumbs.db'}

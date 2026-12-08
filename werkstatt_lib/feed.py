@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """The whole post in the RSS feed (WF-3).
 
 A feed reader shows the post as plain HTML of its own: the text as the
@@ -123,7 +126,7 @@ def _held_to_size(read: dict[str, Any], size: str) -> dict[str, Any]:
     screenshots chosen "medium" filled a reader's whole column each (FD-2)."""
     from .image_sizes import limited_size
     width, height = str(read.get('width') or ''), str(read.get('height') or '')
-    if not (width.isdigit() and height.isdigit() and int(width) > 0):
+    if not (width.isdecimal() and height.isdecimal() and int(width) > 0):
         return read
     shown = limited_size(int(width), int(height), size)
     return {**read, 'width': str(shown[0]), 'height': str(shown[1])}

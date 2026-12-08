@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Tags and categories deleted for good (24.11.2026): no longer through the trash, all of them in one journal commit or
 none, asked first with what goes (delete_preview), and only as it was asked (AP-122, AP-123).
 
@@ -21,7 +24,7 @@ from .locking import _synchronized
 from .settings_merge import site_rows_shown
 from .config import yes
 from .taxonomy import (_category_settings_moved, _planned_post_taxonomy_rewrites, _resolve_category_name, _site_file_for_taxonomy, _tag_registry_text,
-                       list_categories, list_tags, owned_paths, synced_tag_registry, taxonomy_name_key)
+                       list_categories, list_tags, owned_paths, synced_tag_registry, tag_slug_ref, taxonomy_name_key)
 
 
 class DeletionPreviewOutdated(ValueError):
@@ -87,7 +90,7 @@ def delete_tags(project: Path | str, slugs: list[str], *, plan_only: bool=False,
     worth (24.11.2026). ``plan_only``: write nothing, say what would change (delete_preview)."""
     from .config import project_path, read_site_config
     from .content import parse_tags
-    from .domain import join_tag_values, slugify
+    from .domain import join_tag_values
     from .i18n import _
     from .locking import _build_process_lock
     from .persistence import _commit_taxonomy_operation, _recover_project_transactions
@@ -96,7 +99,7 @@ def delete_tags(project: Path | str, slugs: list[str], *, plan_only: bool=False,
     with _build_process_lock(project):
         _recover_project_transactions(project)
         registry = synced_tag_registry(project)  # planned in memory, written in the one commit: refused, nothing is written (AP-122)
-        wanted = list(dict.fromkeys(slugify(slug) for slug in (slugs if isinstance(slugs, list) else []) if str(slug or '').strip()))
+        wanted = list(dict.fromkeys(tag_slug_ref(slug) for slug in (slugs if isinstance(slugs, list) else []) if str(slug or '').strip()))
         tags = [next((item for item in registry if item['slug'] == slug), None) for slug in wanted]
         if not tags or None in tags:
             raise ValueError(_('Tag not found.'))
@@ -205,10 +208,9 @@ def _same_tags(project: Path | str, shown: dict[Any, Any]) -> None:
     """Refuse where a tag a list or dialog showed (slug: name) is now another one: deleted meanwhile in another window
     and its slug given to a new tag (AP-133, AP-134)."""
     from .i18n import _
-    from .domain import slugify
     registry = {item['slug']: item for item in synced_tag_registry(project)}
     for slug, name in shown.items():
-        now = registry.get(slugify(str(slug or '')))
+        now = registry.get(tag_slug_ref(slug))  # as stored: cut to 150, a slug named its neighbour (W-02)
         if str(name or '').strip() and (now is None or taxonomy_name_key(now.get('name')) != taxonomy_name_key(name)):
             raise ValueError(_('The tag “{name}” was changed in another window meanwhile. Nothing was changed. Reload the list and try again.').format(name=str(name).strip()))
 

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Backup/export archive creation, validation, and durability."""
 
 from __future__ import annotations
@@ -168,7 +171,7 @@ def _discard_own_archive_reservation(target: Path) -> None:
         target.unlink(missing_ok=True)
     _ARCHIVE_RESERVATIONS.pop(str(target), None)
 
-def _require_archivable_sizes(project: Path, files: list[Path]) -> None:
+def _require_archivable_sizes(project: Path, files: list[Path], manifest: dict[str, Any]) -> None:
     """Name the file that is too large before writing any archive.
 
     The archive check further down would reject an oversized member anyway,
@@ -205,20 +208,161 @@ def _require_archivable_sizes(project: Path, files: list[Path]) -> None:
             continue
         if size > MAX_ARCHIVE_MEMBER_BYTES:
             raise ValueError(_('This archive cannot be created because {path} is {size}, but at most {limit} per file is supported. Move this file out of the project folder, then try again. That file was not changed, and no archive was created.').format(path=path.relative_to(project).as_posix(), size=_format_size(size), limit=_format_size(MAX_ARCHIVE_MEMBER_BYTES)))
+    # The whole too, the manifest included: the check after writing named a
+    # decompression attack (WK-06), and only the files were counted (RN-04, NN-02).
+    count, total = _archive_load({path.relative_to(project).as_posix(): _size(path) for path in files}, manifest)
+    if _beyond_archive_limits(count, total):
+        raise ValueError(_('This archive cannot be created because the project holds {count} files with {size} in all, but an archive holds at most {max_count} files and {max_size}. Move files out of the project folder, then try again. No archive was created.').format(**_archive_limit_words(count, total)))
+
+
+BACKUP_DESCRIPTION = 'Safety backup of the current Werkstatt project.'
+
+
+def _size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+def _archive_manifest(project: Path, mode: str, description: str, files: list[Path], includes: list[str] | None = None) -> dict[str, Any]:
+    """What manifest.json of an archive says; written by create_archive, and
+    measured before anything is taken in."""
+    from .config import read_site_config
+    from .diagnostics import archive_counts, security_now
+    from .i18n import _
+    from .routing import POST_ROUTING_KEYS
+    from .version import APP_VERSION
+    config = read_site_config(project)
+    rel_files = includes if includes is not None else [p.relative_to(project).as_posix() for p in files]
+    return {'format': 'werkstatt-archive-v1', 'type': mode, 'version': APP_VERSION, 'created_at': security_now(), 'description': _(description), 'project_title': config.get('title', ''), 'base_url': str(config.get('base_url') or ''), 'post_routing': {key: str(config.get(key) or '') for key in POST_ROUTING_KEYS}, 'counts': archive_counts(project, mode, files), 'includes': rel_files, 'integrity': 'sha256', 'sha256': {}, 'notes': [_('This archive is created locally by Werkstatt.'), _('It contains no external resources.'), _('public/, backups/, exports/ and program files are not part of this archive.')]}
+
+
+def _archive_load(sizes: dict[str, int], manifest: dict[str, Any]) -> tuple[int, int]:
+    """Members and unpacked bytes of an archive of these files, its manifest
+    with a checksum of each counted; 64 bytes more for the digits of its
+    counts and a "-2" an upload's name may get."""
+    written = json.dumps({**manifest, 'includes': list(sizes), 'sha256': dict.fromkeys(sizes, '0' * 64)}, ensure_ascii=False, indent=2)
+    return len(sizes) + 1, sum(sizes.values()) + len(written.encode('utf-8')) + 64
+
+
+def _beyond_archive_limits(count: int, total: int) -> bool:
+    from .limits import MAX_ARCHIVE_MEMBERS, MAX_ARCHIVE_TOTAL_UNPACKED_BYTES
+    return count > MAX_ARCHIVE_MEMBERS or total > MAX_ARCHIVE_TOTAL_UNPACKED_BYTES
+
+
+def _archive_limit_words(count: int, total: int) -> dict[str, Any]:
+    from .limits import MAX_ARCHIVE_MEMBERS, MAX_ARCHIVE_TOTAL_UNPACKED_BYTES
+    from .media import _format_size
+    return {'count': count - 1, 'size': _format_size(total), 'max_count': MAX_ARCHIVE_MEMBERS - 1, 'max_size': _format_size(MAX_ARCHIVE_TOTAL_UNPACKED_BYTES)}
+
+
+def backup_room(project: Path, changes: dict[str, int | None] | None = None) -> tuple[bool, bool, dict[str, Any]]:
+    """Whether a backup of the project would be beyond the limits of an
+    archive after the changes (path: new size, None for a file that goes),
+    whether they let it grow, and the words for saying so."""
+    from .diagnostics import collect_archive_files
+    try:
+        files = collect_archive_files(project, 'backup')
+    except ValueError:
+        # A project no archive can be made of (a name it cannot hold) is refused
+        # by the backup itself, with its reason; this measure blocks nothing.
+        return False, False, {}
+    sizes = {path.relative_to(project).as_posix(): _size(path) for path in files}
+    before = (len(sizes), sum(sizes.values()))
+    for rel, size in (changes or {}).items():
+        if size is None:
+            sizes.pop(rel, None)
+        else:
+            sizes[rel] = size
+    count, total = _archive_load(sizes, _archive_manifest(project, 'backup', BACKUP_DESCRIPTION, files))
+    return _beyond_archive_limits(count, total), len(sizes) > before[0] or sum(sizes.values()) > before[1], _archive_limit_words(count, total)
+
+
+def archive_name_clash(project: Path) -> str:
+    """Why no backup can be made of the project when two of its paths would be one on macOS or Windows, or ''. Files
+    put in by hand on Linux can be named so; the project check names them before a backup fails (L-01)."""
+    from .diagnostics import collect_archive_files
+    try:
+        collect_archive_files(project, 'backup')
+    except ValueError as error:
+        return str(error)
+    return ''
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def _clearly_within_archive_limits(project: Path, changes: dict[str, int | None] | None = None) -> bool:
+    """True when even every file of the folders a backup reads from, each change added on top, with room for the
+    manifest, stays well inside the limits of an archive. Then no backup can be beyond them, and the exact measure -
+    every file checked, the media of every text read, the manifest written - is not needed. It took seconds on each
+    save of a project with thousands of posts (L-08). Anything unusual - a link in those folders, an unreadable
+    entry - leaves the answer to the exact measure."""
+    from .limits import MAX_ARCHIVE_MEMBERS, MAX_ARCHIVE_TOTAL_UNPACKED_BYTES
+    from .media import DATA_FILES, DATA_ROOTS
+    count = total = 0
+
+    def add(rel: str, size: int) -> None:
+        nonlocal count, total
+        count += 1
+        # Its bytes, and its name twice in the manifest with a checksum, written as JSON at its widest.
+        total += max(0, size) + 6 * len(rel.encode('utf-8', 'surrogatepass')) + 200
+    try:
+        for name in DATA_FILES:
+            path = project / name
+            if path.is_symlink():
+                return False
+            if path.is_file():
+                add(name, path.stat().st_size)
+        for root_name in DATA_ROOTS:
+            root = project / root_name
+            if root.is_symlink():
+                return False
+            if not root.exists():
+                continue
+            for base, folders, names in os.walk(root, onerror=_raise):
+                for name in folders + names:
+                    full = os.path.join(base, name)
+                    info = os.lstat(full)
+                    if stat.S_ISLNK(info.st_mode):
+                        return False
+                    if stat.S_ISREG(info.st_mode):
+                        add(os.path.relpath(full, project), info.st_size)
+    except OSError:
+        return False
+    for rel, size in (changes or {}).items():
+        add(str(rel), int(size or 0))
+    # The manifest's own fields (title, description, notes, counts) and the archive's own entry.
+    return count + 2 <= MAX_ARCHIVE_MEMBERS and total + (1 << 20) <= MAX_ARCHIVE_TOTAL_UNPACKED_BYTES
+
+
+def require_backup_room(project: Path, changes: dict[str, int | None] | None = None) -> None:
+    """Whatever Werkstatt takes into a project still fits into a backup of it
+    (limits.py): an upload, an import or a saved post past the limits of an
+    archive made every later backup fail, and with it every reset (WK-06,
+    RN-05, NN-03). Without changes the project as it stands is measured, as
+    after an import; a change that lets nothing grow is never refused, so a
+    project grown too large can always be made smaller."""
+    from .i18n import _
+    if _clearly_within_archive_limits(project, changes):
+        return
+    beyond, grew, words = backup_room(project, changes)
+    if beyond and (grew or changes is None):
+        raise ValueError(_('Not taken into the project: it would then hold {count} files with {size} in all, more than a backup can hold ({max_count} files, {max_size}). Move files out of the project folder first. The project was not changed.').format(**words))
 
 @_synchronized
 def create_archive(project: Path | str, mode: str, target_dir: str, prefix: str, description: str, report_extra: dict[str, Any] | None=None) -> dict[str, Any]:
     from .archive_io import _durable_replace
-    from .config import project_path, read_site_config
-    from .diagnostics import _write_archive_file, archive_counts, collect_archive_files, security_dir, security_now, security_stamp, write_report
+    from .config import project_path
+    from .diagnostics import _write_archive_file, collect_archive_files, security_dir, security_stamp, write_report
     from .i18n import _
     from .import_storage import validate_werkstatt_import_archive
     from .locking import _build_process_lock
     from .media import _format_size
     from .persistence import _recover_project_transactions
-    from .routing import POST_ROUTING_KEYS
     from .taxonomy import ensure_state_files_valid_for_mutation, sync_used_tags_to_registry
-    from .version import APP_VERSION
     project = project_path(project)
     target: Path | None = None
     try:
@@ -241,7 +385,8 @@ def create_archive(project: Path | str, mode: str, target_dir: str, prefix: str,
             # message promises that no project file was changed. Synchronising the
             # tag registry first made that promise false: a backup refused for an
             # oversized file had already rewritten tags.json.
-            _require_archivable_sizes(project, collect_archive_files(project, mode))
+            files = collect_archive_files(project, mode)
+            _require_archivable_sizes(project, files, _archive_manifest(project, mode, description, files))
             if mode in {'backup', 'project', 'posts'}:
                 sync_used_tags_to_registry(project)
             out_dir = security_dir(project, target_dir)
@@ -267,10 +412,9 @@ def create_archive(project: Path | str, mode: str, target_dir: str, prefix: str,
         with _build_process_lock(project):
             _recover_project_transactions(project)
             files = collect_archive_files(project, mode)
-            _require_archivable_sizes(project, files)
-            counts = archive_counts(project, mode, files)
-            rel_files = [p.relative_to(project).as_posix() for p in files]
-            manifest = {'format': 'werkstatt-archive-v1', 'type': mode, 'version': APP_VERSION, 'created_at': security_now(), 'description': _(description), 'project_title': read_site_config(project).get('title', ''), 'base_url': str(read_site_config(project).get('base_url') or ''), 'post_routing': {key: str(read_site_config(project).get(key) or '') for key in POST_ROUTING_KEYS}, 'counts': counts, 'includes': rel_files, 'integrity': 'sha256', 'sha256': {}, 'notes': [_('This archive is created locally by Werkstatt.'), _('It contains no external resources.'), _('public/, backups/, exports/ and program files are not part of this archive.')]}
+            manifest = _archive_manifest(project, mode, description, files)
+            _require_archivable_sizes(project, files, manifest)
+            counts, rel_files = manifest['counts'], manifest['includes']
             with zipfile.ZipFile(tmp, 'w', compression=zipfile.ZIP_DEFLATED, strict_timestamps=False) as zf:
                 for path, rel in zip(files, rel_files):
                     hashes[rel] = _write_archive_file(zf, path, rel, project)
@@ -318,8 +462,7 @@ def create_archive(project: Path | str, mode: str, target_dir: str, prefix: str,
 
 @_synchronized
 def create_backup(project: Path | str, reason: str='manual') -> dict[str, Any]:
-    description = 'Safety backup of the current Werkstatt project.'
-    return create_archive(project, 'backup', 'backups', 'werkstatt-backup', description, report_extra={'reason': reason})
+    return create_archive(project, 'backup', 'backups', 'werkstatt-backup', BACKUP_DESCRIPTION, report_extra={'reason': reason})
 
 def make_backup(project: Path | str) -> str:
     result = create_backup(project, 'automatic')
@@ -407,6 +550,19 @@ def _safe_local_theme_member(rel: Path) -> bool:
     if len(parts) != 3 or sanitize_filename(parts[1]) != parts[1] or parts[1] in THEME_ORDER:
         return False
     return parts[2] in {'theme.css', 'theme.json'}
+
+def archive_leaves_out(rel: Path, path: Path) -> bool:
+    """Files of a data folder that no backup or export takes: anything in
+    themes-local/ but theme.css and theme.json in a theme folder (a .DS_Store
+    of the Finder there stopped every backup, MAC-1) and the metadata files
+    macOS writes beside others (MAC-1-N3). Collecting an archive and restoring
+    one both ask this, so what a backup leaves out, a restore keeps (MAC-1-N1).
+    ``_safe_local_theme_member`` stays wider: older archives hold folder entries."""
+    from .media import is_apple_double
+    parts = rel.parts
+    if parts and parts[0] == 'themes-local' and (len(parts) != 3 or not _safe_local_theme_member(rel)):
+        return True
+    return is_apple_double(path)
 
 def validate_archive_member(name: str, *, backup: bool=False) -> Path:
     from .i18n import _

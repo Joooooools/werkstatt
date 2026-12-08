@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Public-site components, widgets, and reusable presentation helpers."""
 
 from __future__ import annotations
@@ -32,12 +35,12 @@ def render_header_search(config: dict[str, Any], root: str) -> str:
     return f'''<form class="header-search" role="search" method="get" action="{action}"><input type="search" name="q" placeholder="{html.escape(pt(config, 'Search …'), quote=True)}" aria-label="{html.escape(pt(config, 'Search this website'), quote=True)}"><button type="submit">{html.escape(pt(config, 'Search'), quote=False)}</button></form>'''
 
 def latest_update(posts: list[dict[str, Any]], config: dict[str, Any] | None=None) -> str:
-    from .content import MISSING_DATE, display_datetime, parse_datetime
+    from .content import display_datetime, is_missing_date, parse_datetime
     from .i18n import public_display_date
-    dates = [parse_datetime(p.get('modified') or p.get('date') or '') for p in posts]
-    # Only the value for an unreadable date stands for none; a date up to the
-    # end of 1970 is a real one (A-05).
-    dates = [d for d in dates if d != MISSING_DATE]
+    # Only an unreadable date stands for none; a date up to the end of 1970,
+    # 1970-01-01 00:00 included, is a real one (A-05, WS-02).
+    values = [p.get('modified') or p.get('date') or '' for p in posts]
+    dates = [parse_datetime(value) for value in values if not is_missing_date(value)]
     if not dates:
         return ''
     newest = max(dates).isoformat(timespec='minutes')

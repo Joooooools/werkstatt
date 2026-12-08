@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """The addresses a built page or stylesheet refers to, for the project check."""
 from __future__ import annotations
 
@@ -98,7 +101,7 @@ _META_FILE_FIELDS = {'og:image', 'og:image:url', 'og:image:secure_url', 'og:vide
 # The words of rel that load a file, each a word of its own: "fluid-icon" or
 # "mas" + Kelvin sign + "-icon" loads nothing (PF-3b).
 _LINK_ASSET_RELS = frozenset(('stylesheet', 'preload', 'modulepreload', 'prefetch', 'preconnect', 'icon', 'apple-touch-icon', 'apple-touch-icon-precomposed', 'manifest', 'mask-icon'))
-_REFRESH_RE = re.compile('^[\\t\\n\\f\\r ]*[0-9]*(?:\\.[0-9]*)?[\\t\\n\\f\\r ]*[;,]?[\\t\\n\\f\\r ]*(?:url[\\t\\n\\f\\r ]*=[\\t\\n\\f\\r ]*)?["\']?([^"\']*)', re.I | re.A)
+_REFRESH_RE = re.compile('^[\\t\\n\\f\\r ]*[0-9]*(?:\\.[0-9]*)?[\\t\\n\\f\\r ]*[;,]?[\\t\\n\\f\\r ]*(?:url[\\t\\n\\f\\r ]*=[\\t\\n\\f\\r ]*)?(?:(["\'])(.*?)(?:\\1|$)|(.*))', re.I | re.A | re.S)  # a quote opened ends the address, else a ' belongs to it (ND-01)
 _JSON_LD_FILE_KEYS = {'image', 'logo', 'thumbnailurl', 'contenturl'}
 
 def _button_submits(attr_map: dict[str, str]) -> bool:
@@ -145,8 +148,9 @@ def _tag_refs(tag: str, attr_map: dict[str, str], file_label: str, owned: bool=T
                 # Keywords are compared as written, blanks are HTML's own: " refresh"
                 # refreshes nothing, and a no-break space belongs to the address.
                 target = _REFRESH_RE.match(value)
-                if target and target.group(1).strip(URL_EDGE):
-                    links.append(row(attr, target.group(1)))
+                address = (target.group(2) if target.group(1) else target.group(3)) if target else ''
+                if address.strip(URL_EDGE):
+                    links.append(row(attr, address))
         elif tag == 'link' and attr == 'href':
             if 'image_src' in rels:
                 links.append(row(attr, value, named=True))

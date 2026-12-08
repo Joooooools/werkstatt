@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Tags, categories, registry synchronization, and state validation."""
 
 from __future__ import annotations
@@ -9,10 +12,14 @@ import copy
 import json
 
 
+import re
+
+
 import unicodedata
 
 
 from pathlib import Path
+from contextvars import ContextVar
 from typing import Any
 
 
@@ -48,6 +55,15 @@ def posts_with_tag(posts: list[dict[str, Any]], tag: Any) -> list[dict[str, Any]
     wanted = taxonomy_name_key(tag)
     return [post for post in posts if any((taxonomy_name_key(value) == wanted for value in post.get('tags') or []))]
 
+def posts_by_tag(posts: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """posts_with_tag for every tag at once, by tag identity, in the order of ``posts``. Asked tag by tag, a project with
+    hundreds of tags and thousands of posts compared every tag of every post hundreds of times on each save (L-08)."""
+    found: dict[str, list[dict[str, Any]]] = {}
+    for post in posts:
+        for key in dict.fromkeys(taxonomy_name_key(value) for value in post.get('tags') or []):
+            found.setdefault(key, []).append(post)
+    return found
+
 def posts_in_category(posts: list[dict[str, Any]], category: Any) -> list[dict[str, Any]]:
     """Posts of one category, matched by category identity rather than by spelling.
 
@@ -74,11 +90,18 @@ def _category_settings_moved(config: dict[str, Any], old_keys: set[str], new_nam
         config[setting] = table
     return changed
 
+# The addresses a rename or merge of categories or tags moves, noted for the offer to move the links in the texts too
+# (structure_links.taxonomy_offering_links, V102-01): the same the menus follow, never a second reckoning.
+PAGE_MOVES: ContextVar[list[dict[str, str]] | None] = ContextVar('page_moves', default=None)
+
 def _site_file_for_taxonomy(project: Path, config: dict[str, Any], moves: dict[str, str], changed: bool=False) -> dict[str, str]:
     """site.json for a taxonomy commit, with menu links to moved addresses
     following them (D4); empty when neither they nor the settings change."""
     from .config import _compute_site_document
     from .routing import _move_menu_paths
+    noted = PAGE_MOVES.get()
+    if noted is not None and moves:
+        noted.append(dict(moves))
     if _move_menu_paths(config, moves, owned_paths(project, config)):
         changed = True
     return {'site.json': _compute_site_document(project, config, migrate_menu_links=False)} if changed else {}
@@ -117,13 +140,43 @@ def canonical_tag_names(project: Path | str, names: list[str]) -> list[str]:
         out.append(canonical)
     return out
 
-def _unique_taxonomy_slug(value: Any, used: set[str]) -> str:
+_STORED_TAG_SLUG_RE = re.compile('[a-z0-9]+(?:-[a-z0-9]+)*')
+
+def tag_slug_ref(value: Any) -> str:
+    """The slug a list, a dialog or tags.json names a tag by. One written as a
+    slug stays as it is: slugify cut a 152-character slug that 1.0.1 gave a
+    tag to 150 and named its neighbour, and its edit and deletion were refused
+    as made in another window (W-02)."""
     from .domain import slugify
-    base = slugify(value)
+    raw = str(value or '').strip()
+    if len(raw) <= 160 and _STORED_TAG_SLUG_RE.fullmatch(raw):
+        return raw
+    return slugify(raw)
+
+def portable_tag_slug(value: Any) -> str:
+    """The slug Werkstatt makes for a tag: one Windows can hold as a folder.
+    A tag CON or NUL is an ordinary word, in a draft too, and its page con/
+    stopped every build (W-01); it gets con-tag."""
+    from .archive_io import _is_windows_reserved_component
+    slug = tag_slug_ref(value)
+    return f'{slug}-tag' if _is_windows_reserved_component(slug) else slug
+
+def _typed_tag_slug(value: Any, tags: list[Any]) -> str:
+    """A slug typed in a tag dialog: the one a tag has stays as it is, a new one keeps the length limit."""
+    from .domain import slugify
+    stored = tag_slug_ref(value)
+    return stored if any(isinstance(tag, dict) and tag.get('slug') == stored for tag in tags) else slugify(value)
+
+def _unique_taxonomy_slug(value: Any, used: set[str]) -> str:
+    from .domain import SLUG_MAX_LENGTH
+    base = portable_tag_slug(value)
     candidate = base
     suffix = 2
     while candidate in used:
-        candidate = f'{base}-{suffix}'
+        # The number fits in the length a slug may have: behind 150 characters it
+        # made one that slugify cut back to its neighbour's (W-02).
+        ending = f'-{suffix}'
+        candidate = base[:SLUG_MAX_LENGTH - len(ending)].rstrip('-') + ending
         suffix += 1
     used.add(candidate)
     return candidate
@@ -139,8 +192,9 @@ def _planned_post_taxonomy_rewrites(project: Path | str, transform, *, include_t
     """
     from .config import project_path
     from .content import _read_content_text
-    from .domain import parse_frontmatter, slugify, split_tag_values
+    from .domain import file_modified_timestamp, parse_frontmatter, slugify, split_tag_values
     from .head_fields import head_rewritten
+    from .moved_links import _original_span, with_date_in_head
     from .trash import _post_taxonomy_paths
     project = project_path(project)
     planned: dict[str, str] = {}
@@ -159,7 +213,11 @@ def _planned_post_taxonomy_rewrites(project: Path | str, transform, *, include_t
         # Only such a post is asked, too: a post without the tag stopped the change at its head (AP-87).
         if changed:  # seen: the text of the post before; places: where a tag comes back in it (AP-110)
             seen(post_slug, raw) if seen else None
-            planned[file.relative_to(project).as_posix()] = head_rewritten(raw, meta, updated, body, file.name, places(post_slug, raw) if places else None)  # only the lines of tags and category (AP-74)
+            new_raw = head_rewritten(raw, meta, updated, body, file.name, places(post_slug, raw) if places else None)  # only the lines of tags and category (AP-74)
+            # A post that shows the date of its file keeps it: the date goes into its head, as when its links move (WA-05),
+            # and only where a head takes it - a date written as a table stays, the file keeps its time then (WA-08).
+            dated = with_date_in_head(new_raw, _original_span(new_raw, body)[0] if body else len(new_raw), file_modified_timestamp(file)) if not meta.get('date') else None
+            planned[file.relative_to(project).as_posix()] = dated or new_raw
             touched += 1
     return (planned, touched)
 
@@ -465,9 +523,9 @@ def tags_file(project: Path | str) -> Path:
     return project_path(project) / 'tags.json'
 
 def _clean_tag_registry_items(tags: list[dict[str, Any]]) -> list[dict[str, str]]:
-    from .domain import slugify
+    from .archive_io import _is_windows_reserved_component
     clean: list[dict[str, str]] = []
-    used_slugs: set[str] = set()
+    entries: list[tuple[dict[str, Any], str, str]] = []
     used_names: set[str] = set()
     for item in tags:
         if not isinstance(item, dict):
@@ -478,14 +536,25 @@ def _clean_tag_registry_items(tags: list[dict[str, Any]]) -> list[dict[str, str]
         name_key = taxonomy_name_key(name)
         if name_key in used_names:
             continue
-        requested = slugify(item.get('slug') or name)
-        slug = requested if requested not in used_slugs else _unique_taxonomy_slug(requested, used_slugs)
-        if slug == requested:
-            used_slugs.add(slug)
-        row = {key: copy.deepcopy(value) for key, value in item.items() if key not in {'name', 'slug', 'description', 'count'}}
-        row.update({'name': name, 'slug': slug, 'description': str(item.get('description') or '').strip()})
-        clean.append(row)
         used_names.add(name_key)
+        entries.append((item, name, tag_slug_ref(item.get('slug')) if str(item.get('slug') or '').strip() else portable_tag_slug(name)))
+    # Every address a tag can have keeps it first; only then does one Windows cannot hold get a free one.
+    # Given in the order of the file, CON (con, written by 1.0.1) took con-tag from a tag published
+    # under it and moved that one to con-tag-2 (W-05).
+    used_slugs: set[str] = set()
+    slugs: dict[int, str] = {}
+    for index, (_item, _name, requested) in enumerate(entries):
+        if not _is_windows_reserved_component(requested):
+            slug = requested if requested not in used_slugs else _unique_taxonomy_slug(requested, used_slugs)
+            used_slugs.add(slug)
+            slugs[index] = slug
+    for index, (_item, _name, requested) in enumerate(entries):
+        if index not in slugs:  # written by 1.0.1 for a tag CON: no page was ever built under it (W-01)
+            slugs[index] = _unique_taxonomy_slug(requested, used_slugs)
+    for index, (item, name, _requested) in enumerate(entries):
+        row = {key: copy.deepcopy(value) for key, value in item.items() if key not in {'name', 'slug', 'description', 'count'}}
+        row.update({'name': name, 'slug': slugs[index], 'description': str(item.get('description') or '').strip()})
+        clean.append(row)
     clean.sort(key=lambda item: taxonomy_name_key(item.get('name')))
     return clean
 
@@ -538,8 +607,7 @@ def write_tag_registry(project: Path | str, tags: list[dict[str, str]]) -> None:
         atomic_write_text(project / 'tags.json', _tag_registry_text(project, tags))
 
 def tag_slug(tag: str) -> str:
-    from .domain import slugify
-    return slugify(tag)
+    return portable_tag_slug(tag)
 
 def tag_slug_map(project: Path | str) -> dict[str, str]:
     return {taxonomy_name_key(item.get('name')): str(item.get('slug')) for item in read_tag_registry(project)}
@@ -643,6 +711,7 @@ def build_input_validation_errors(project: Path | str, config: dict[str, Any]) -
     Content remains readable in the editor for recovery, but publishing must not
     silently accept structurally damaged front matter or embedded NUL characters.
     """
+    from .media import markdown_files
     from .archive_io import _is_windows_reserved_component
     from .config import _theme_directory, project_path
     from .defaults import DEFAULT_SITE
@@ -672,7 +741,7 @@ def build_input_validation_errors(project: Path | str, config: dict[str, Any]) -
             continue
         if not folder.exists():
             continue
-        for path in sorted(folder.glob('*.md'), key=lambda item: item.name.casefold()):
+        for path in sorted(markdown_files(folder), key=lambda item: item.name.casefold()):
             rel = path.relative_to(project).as_posix()
             if _is_windows_reserved_component(path.stem):
                 errors.append(_('Markdown file uses a filename reserved on Windows: {rel}').format(rel=rel))
@@ -714,17 +783,19 @@ def sync_used_tags_to_registry(project: Path | str) -> None:
         return
     write_tag_registry(project, registry)
 
-def synced_tag_registry(project: Path | str) -> list[dict[str, Any]]:
+def synced_tag_registry(project: Path | str, also: Any = (), posts: Any = None) -> list[dict[str, Any]]:
     """The registry with each tag the posts use and it lacks, in memory: a deletion, rename or merge plans with it and
-    writes tags.json in its one commit - a preview or a refused change wrote it before (AP-122)."""
+    writes tags.json in its one commit - a preview or a refused change wrote it before (AP-122). also: the tags of a
+    post still to be saved, so its save can measure the registry it will leave (T-04, D-03); a save gives no posts,
+    the registry holds theirs already (it is brought up to date with every save)."""
     from .config import project_path
     from .content import load_posts
     project = project_path(project)
     registry = read_tag_registry(project)
     by_name = {taxonomy_name_key(item.get('name')): item for item in registry}
     used_slugs = {str(item.get('slug')) for item in registry}
-    for post in load_posts(project):
-        for raw_tag in post.get('tags', []):
+    for tags in [*(post.get('tags', []) for post in (load_posts(project) if posts is None else posts)), also]:
+        for raw_tag in tags:
             name = str(raw_tag or '').strip()
             key = taxonomy_name_key(name)
             if not name or key in by_name:
@@ -786,7 +857,7 @@ def save_tag(project: Path | str, data: dict[str, Any]) -> list[dict[str, Any]]:
     name = reject_tag_line_breaks(require_string_field(data, 'name', _('Tag name'), allow_empty=False, max_length=120))
     description = require_string_field(data, 'description', _('Tag description'), default='', max_length=20000)
     original_raw = require_string_field(data, 'original_slug', _('Original tag slug'), default='', max_length=160)
-    original_slug = slugify(original_raw) if original_raw else ''
+    original_slug = tag_slug_ref(original_raw) if original_raw else ''
     editing = bool(original_raw)
     raw_slug = require_string_field(data, 'slug', _('Tag slug'), default='', max_length=160)
     explicit_slug = bool(raw_slug.strip())
@@ -804,7 +875,8 @@ def save_tag(project: Path | str, data: dict[str, Any]) -> list[dict[str, Any]]:
         duplicate_name = next((item for item in registry if taxonomy_name_key(item.get('name')) == name_key and item is not old_item), None)
         if duplicate_name:
             raise ValueError(_('A tag with this name already exists.'))
-        requested_slug = require_portable_slug(slugify(raw_slug or name), _('Tag slug'))
+        # Typed, a slug Windows cannot hold is refused; made of the name, it gets one it can (W-01).
+        requested_slug = require_portable_slug(_typed_tag_slug(raw_slug, [old_item]), _('Tag slug')) if explicit_slug else portable_tag_slug(name)
         slug_conflict = next((item for item in registry if item.get('slug') == requested_slug and item is not old_item), None)
         if slug_conflict:
             if explicit_slug or editing:
@@ -850,7 +922,7 @@ def merge_tags(project: Path | str, source_slugs: list[str], target_name: str, t
     from .persistence import _commit_taxonomy_operation, _recover_project_transactions
     project = project_path(project)
     source_slugs = source_slugs if isinstance(source_slugs, list) else []
-    wanted_slugs = {slugify(value) for value in source_slugs if str(value or '').strip()}
+    wanted_slugs = {tag_slug_ref(value) for value in source_slugs if str(value or '').strip()}
     target = reject_tag_line_breaks(str(target_name or '').strip())
     if not target:
         raise ValueError(_('The target tag needs a name.'))
@@ -866,7 +938,10 @@ def merge_tags(project: Path | str, source_slugs: list[str], target_name: str, t
             raise ValueError(_('Select at least two existing tags to merge.'))
         target_key = taxonomy_name_key(target)
         existing_target = next((item for item in registry if taxonomy_name_key(item.get('name')) == target_key), None)
-        requested_slug = require_portable_slug(slugify(target_slug or (existing_target or {}).get('slug') or target), _('Tag slug'))
+        if explicit_slug:
+            requested_slug = require_portable_slug(_typed_tag_slug(target_slug, [existing_target, *sources]), _('Tag slug'))
+        else:
+            requested_slug = tag_slug_ref(existing_target.get('slug')) if existing_target and str(existing_target.get('slug') or '').strip() else portable_tag_slug(target)
         collision = next((item for item in registry if item.get('slug') == requested_slug and item is not existing_target and (item not in sources)), None)
         if collision:
             if explicit_slug:
