@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Local studio bootstrap, language, limits, and process-wide state."""
 
 from __future__ import annotations
@@ -221,3 +224,26 @@ MAX_ACTIVE_IMPORT_JOBS = 3
 MAX_STORED_IMPORT_JOBS = 50
 SHUTDOWN_EVENT = threading.Event()
 SHUTDOWN_REASON = 'normal'
+
+
+class GoneOnMacWriter:
+    """The answer writer of a request. macOS reports a write to a connection the
+    browser has just closed as EPROTOTYPE ("Protocol wrong type for socket")
+    instead of a broken pipe. Werkstatt treats a closed connection as normal but
+    did not know this report: the terminal showed a traceback for a cancelled
+    design preview (L-09). It now counts as the broken pipe it is."""
+
+    def __init__(self, writer) -> None:
+        self._writer = writer
+
+    def write(self, data):
+        import errno
+        try:
+            return self._writer.write(data)
+        except OSError as error:
+            if error.errno == errno.EPROTOTYPE:
+                raise BrokenPipeError(error.errno, error.strerror) from error
+            raise
+
+    def __getattr__(self, name: str):
+        return getattr(self._writer, name)

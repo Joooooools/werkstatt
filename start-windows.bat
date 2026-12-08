@@ -1,4 +1,7 @@
 @echo off
+REM SPDX-License-Identifier: AGPL-3.0-only
+REM Werkstatt - (c) 2026 Jools - https://kjojo.de
+REM GNU AGPL v3 with additional terms under section 7, see LICENSE
 setlocal
 cd /d "%~dp0" || (
   echo Werkstatt-Ordner konnte nicht geoeffnet werden. / Werkstatt folder could not be opened.

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Ownership metadata for Werkstatt's local HTTP/CLI adapter package."""
 
 NAME_OWNER = {'BINARY_POST_ENDPOINTS': 'bootstrap',
@@ -5,6 +8,7 @@ NAME_OWNER = {'BINARY_POST_ENDPOINTS': 'bootstrap',
  'CONTENT_JSON_POST_ENDPOINTS': 'bootstrap',
  'DEFAULT_HOST': 'bootstrap',
  'DEFAULT_PORT': 'bootstrap',
+ 'GoneOnMacWriter': 'bootstrap',
  'HOST': 'bootstrap',
  'Handler': 'handler',
  'IMPORT_JOBS': 'bootstrap',
@@ -91,6 +95,7 @@ NAME_OWNER = {'BINARY_POST_ENDPOINTS': 'bootstrap',
  'find_existing_instance': 'runtime',
  'finish_import_job': 'state',
  'finish_import_job_cancelled': 'state',
+ 'folder_opened': 'runtime',
  'forget_import_job': 'state',
  'get_import_job': 'state',
  'import_job_progress': 'state',
@@ -137,6 +142,7 @@ NAME_OWNER = {'BINARY_POST_ENDPOINTS': 'bootstrap',
  'session_key_ok': 'bootstrap',
  'session_url': 'state',
  'signal_name': 'state',
+ 'site_opened': 'runtime',
  'start_header_deadline': 'state',
  'state_payload': 'state',
  'storage_error_answer': 'bootstrap',
@@ -148,4 +154,4 @@ NAME_OWNER = {'BINARY_POST_ENDPOINTS': 'bootstrap',
  'with_row_ids': 'state',
  'write_runtime_file': 'runtime'}
 IMPLEMENTATION_MODULES = ['bootstrap', 'cli', 'handler', 'runtime', 'state', 'static_files']
-SHARED_EXTERNAL_NAMES = ['APP_VERSION', 'Any', 'BaseHTTPRequestHandler', 'ImportCancelled', 'MAX_ARCHIVE_UPLOAD_BODY_BYTES', 'MAX_MEDIA_UPLOAD_BODY_BYTES', 'PROJECT', 'Path', 'ProjectStateError', 'SLUG_LETTERS', 'ThreadingHTTPServer', '_', '_build_process_lock', '_lock_error_is_contention', '_open_lock_file', '_recover_project_transactions', '_synchronized', 'apply_import', 'argparse', 'atexit', 'build_site', 'category_url', 'check_full_run', 'check_project', 'check_stability', 'cleanup_import_preview', 'consume_uploaded_tempfile', 'create_backup', 'create_export', 'custom_html_problems', 'damaged_project_has_content', 'delete_as_asked', 'delete_media', 'delete_page', 'delete_post', 'delete_preview', 'edit_category', 'empty_trash_seen', 'escape', 'get_backend_language', 'get_page', 'get_post', 'initialize_project', 'ipaddress', 'is_future_publication_date', 'is_public_status', 'json', 'list_categories', 'list_media', 'list_security_files', 'list_tags', 'list_theme_catalog', 'list_theme_problems', 'list_themes', 'list_trash', 'load_pages', 'load_posts', 'localize_sample_project', 'localize_starter_project', 'merge_categories', 'merge_tags', 'mimetypes', 'move_links_to_address', 'open_contained_file', 'os', 'parse_qs', 'platform', 'post_url', 'prepare_import', 'preview_sample_localization', 'purge_trash_item', 'quote', 're', 'read_custom_css', 'read_security_report', 'read_site_config', 'render_design_preview', 'render_page_preview', 'render_post_preview', 'require_entry_slug', 'reserved_content_paths', 'reset_project', 'restore_backup', 'restore_existing_backup', 'restore_trash_item', 'save_page', 'save_post', 'save_site_form', 'save_tag', 'secrets', 'set_backend_language', 'shutil', 'signal', 'site_rows_shown', 'socket', 'stat', 'state_file_validation_errors', 'strict_json_loads', 'structure_summary', 'subprocess', 'sys', 'tempfile', 'threading', 'time', 'today', 'traceback', 'trash_menu_item', 'trash_rows_shown', 'trash_widget_item', 'trashed_by', 'unquote', 'urlparse', 'uuid', 'webbrowser', 'write_check_report']
+SHARED_EXTERNAL_NAMES = ['APP_VERSION', 'Any', 'BaseHTTPRequestHandler', 'ImportCancelled', 'MAX_ARCHIVE_UPLOAD_BODY_BYTES', 'MAX_MEDIA_UPLOAD_BODY_BYTES', 'PROJECT', 'Path', 'ProjectStateError', 'SLUG_LETTERS', 'ThreadingHTTPServer', '_', '_build_process_lock', '_lock_error_is_contention', '_open_lock_file', '_recover_project_transactions', '_synchronized', 'apply_import', 'argparse', 'atexit', 'build_site', 'category_url', 'check_full_run', 'check_project', 'check_stability', 'cleanup_import_preview', 'consume_uploaded_tempfile', 'create_backup', 'create_export', 'custom_html_problems', 'damaged_project_has_content', 'delete_as_asked', 'delete_media', 'delete_page', 'delete_post', 'delete_preview', 'edit_category', 'empty_trash_seen', 'escape', 'get_backend_language', 'get_page', 'get_post', 'import_offering_links', 'initialize_project', 'ipaddress', 'is_future_publication_date', 'is_public_status', 'json', 'list_categories', 'list_media', 'list_security_files', 'list_tags', 'list_theme_catalog', 'list_theme_problems', 'list_themes', 'list_trash', 'load_pages', 'load_posts', 'localize_sample_project', 'localize_starter_project', 'merge_categories', 'merge_tags', 'mimetypes', 'move_links_to_address', 'open_contained_file', 'os', 'parse_qs', 'platform', 'post_url', 'prepare_import', 'preview_sample_localization', 'purge_trash_item', 'quote', 're', 'read_custom_css', 'read_security_report', 'read_site_config', 'render_design_preview', 'render_page_preview', 'render_post_preview', 'require_entry_slug', 'reserved_content_paths', 'reset_offering_links', 'restore_backup', 'restore_existing_backup', 'restore_trash_item_naming_media', 'save_page', 'save_post', 'save_site_offering_links', 'save_tag', 'secrets', 'set_backend_language', 'shutil', 'signal', 'site_rows_shown', 'socket', 'stat', 'state_file_validation_errors', 'strict_json_loads', 'structure_summary', 'subprocess', 'sys', 'taxonomy_offering_links', 'tempfile', 'threading', 'time', 'today', 'traceback', 'trash_menu_item', 'trash_rows_shown', 'trash_widget_item', 'trashed_by', 'unquote', 'url_parts', 'uuid', 'webbrowser', 'write_check_report']

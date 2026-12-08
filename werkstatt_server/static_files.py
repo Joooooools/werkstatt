@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Link-free reading of files the local server hands out from the project."""
 
 from __future__ import annotations
@@ -15,12 +18,14 @@ from urllib.parse import unquote
 def safe_relative_path(rel: str) -> Path:
     """Turn a request path into a relative path with nothing to climb with.
 
-    Percent encoding is decoded first, backslashes count as separators, and a
-    NUL byte or any ``..`` segment is refused outright rather than normalized
-    away - a request that contains one is never a request for a project file.
+    Percent encoding is decoded first, and a NUL byte, a backslash or any
+    ``..`` segment is refused outright rather than normalized away - a request
+    that contains one is never a request for a project file. A browser sends a
+    backslash it is given as "/"; one that arrives decoded from %5C is part of
+    a file name, and read as a separator it served another file (WS-12).
     """
-    decoded = unquote(str(rel or '')).replace('\\', '/')
-    if '\x00' in decoded:
+    decoded = unquote(str(rel or ''))
+    if '\x00' in decoded or '\\' in decoded:
         raise ValueError(_('Path not allowed.'))
     parts = [part for part in decoded.split('/') if part not in {'', '.'}]
     if any((part == '..' for part in parts)):
@@ -107,16 +112,26 @@ def local_not_found_page(project: Path) -> tuple[bytes, str] | None:
     and its content security policy, or None without a built 404 page.
     """
     import re
-    from urllib.parse import urlparse
-    from werkstatt_lib.api import open_contained_file, read_site_config
+    from urllib.parse import urljoin
+    from werkstatt_lib.api import url_parts
+    from werkstatt_lib.api import open_contained_file, read_site_config, relativize_public_html_urls
     handle = open_contained_file(project, Path('public') / '404.html')
     if handle is None:
         return None
     with handle:
         text = handle.read().decode('utf-8', 'replace')
     site = read_site_config(project)
-    root = urlparse(str(site.get('base_url') or '')).path.rstrip('/') + '/'
-    text = re.sub('((?:href|src|action|poster)=["\'])' + re.escape(root) + '(?!/)', '\\1/site/', text)
+    root = url_parts(str(site.get('base_url') or '')).path.rstrip('/') + '/'
+
+    def local(address: str) -> str | None:
+        # From the root of the website, or relative to it as the page is written without a base URL: read from
+        # /site/no/such/page/, "archiv/" and "./" led nowhere (NE-04). Read by the rules of the build, tag by tag: an
+        # address in a srcset each, a data-href, a script or the text of the page stay as they are (NE-05, NE-06).
+        address = address.strip()  # as the browser reads it
+        if address.startswith(root) and not address[len(root):].startswith('/'):
+            return '/site/' + address[len(root):]
+        return None if not address.strip() or re.match('[A-Za-z][A-Za-z0-9+.-]*:|[/#?]', address) else '/site/' + urljoin('/', address).lstrip('/')
+    text = relativize_public_html_urls(text, '/site/', local)
     own_html = bool(str(site.get('custom_head_html') or '').strip() or str(site.get('custom_body_html') or '').strip())
     _content_type, policy = content_type_and_policy(project / 'public' / '404.html', public_site=True, fediverse_enabled=site.get('fediverse_share_enabled') == 'yes', custom_html=own_html)
     return (text.encode('utf-8'), policy)

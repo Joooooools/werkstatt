@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Studio state projection, summaries, and asynchronous import jobs."""
 
 from __future__ import annotations
@@ -8,6 +11,7 @@ from werkstatt_lib.api import (
     site_rows_shown,
     trash_rows_shown,
     apply_import,
+    import_offering_links,
     prepare_import,
     ImportCancelled,
     read_site_config,
@@ -657,7 +661,7 @@ def run_import_apply_job(job_id: str, data: dict) -> None:
     from .bootstrap import PROJECT
     try:
         update_import_job(job_id, status='running', phase='start', message=_('Applying import …'))
-        result = apply_import(PROJECT, data.get('token', ''), data.get('conflict_strategy', 'skip'), data.get('conflict_map', {}), data.get('project_options', {}), progress=import_job_progress(job_id))
+        result = import_offering_links(PROJECT, apply_import, data.get('token', ''), data.get('conflict_strategy', 'skip'), data.get('conflict_map', {}), data.get('project_options', {}), progress=import_job_progress(job_id))
         # With the ids of the rows, as every answer with the settings (send_json): the interface drew its
         # rows from this one without them and named them anew.
         payload = with_row_ids({'result': result, **interface_state_payload()})

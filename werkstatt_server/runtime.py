@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Single-instance metadata, local process probing, and server creation."""
 
 from __future__ import annotations
@@ -400,14 +403,39 @@ def open_browser(url: str) -> bool:
         print(_('Open this address manually:') + f' {url}')
         return False
 
+def site_opened(url: str) -> dict:
+    """The answer to "Open website": a browser that did not open is said so, with the address to open by hand.
+    It said the website was open before, though no window had come (V102-05)."""
+    try:
+        opened = webbrowser.open(url)
+    except Exception:
+        opened = False
+    return {'ok': True} if opened else {'ok': False, 'error': _('No browser could be opened. Open this address yourself: {url}').format(url=url)}
+
 def open_folder(path: Path) -> None:
     system = platform.system().lower()
     if system == 'windows':
         os.startfile(str(path))
-    elif system == 'darwin':
-        subprocess.Popen(['open', str(path)])
-    else:
-        subprocess.Popen(['xdg-open', str(path)])
+        return
+    # open and xdg-open hand the folder on and end; one that ends with an error opened nothing. One still
+    # running after a few seconds is taken as opening it (W107-03).
+    process = subprocess.Popen(['open' if system == 'darwin' else 'xdg-open', str(path)])
+    try:
+        code = process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        return
+    if code != 0:
+        raise OSError(code, 'the file manager did not open the folder')
+
+def folder_opened(path: Path) -> dict:
+    """The answer to opening a folder: a folder that did not open is said so, with its path to open by hand, as
+    site_opened does for the website (V102-05). It said the folder was open before, though nothing had opened
+    (W107-03)."""
+    try:
+        open_folder(path)
+    except Exception:
+        return {'ok': False, 'error': _('The folder could not be opened. Open it yourself: {path}').format(path=str(path))}
+    return {'ok': True}
 
 def describe_port_owner(info: dict | None, port: int) -> str:
     if not info:

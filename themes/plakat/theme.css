@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * Werkstatt – © 2026 Jools – https://kjojo.de
+ * GNU AGPL v3 with additional terms under section 7, see LICENSE */
 :root {
   --bg: #fff7e6; --panel: #ffd83d; --panel-soft: #f0dfbd; --text: #17120d; --muted: #665849; --line: #2a2017; --code-bg: #f0dfbd;
   --font-main: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;

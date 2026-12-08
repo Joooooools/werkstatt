@@ -1,11 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Loopback-only HTTP request adapter and route dispatch."""
 
 from __future__ import annotations
 from werkstatt_lib.api import (
+    url_parts,
     apply_import,
     open_contained_file,
     prepare_import,
-    reset_project,
+    reset_offering_links,
     ProjectStateError,
     create_export,
     create_backup,
@@ -36,7 +40,9 @@ from werkstatt_lib.api import (
     render_page_preview,
     render_post_preview,
     render_design_preview,
-    save_site_form,
+    save_site_offering_links,
+    taxonomy_offering_links,
+    import_offering_links,
     custom_html_problems,
     require_entry_slug,
     restore_backup,
@@ -58,7 +64,7 @@ from werkstatt_lib.api import (
     empty_trash_seen,
     list_trash, trashed_by,
     purge_trash_item,
-    restore_trash_item,
+    restore_trash_item_naming_media,
     APP_VERSION,
 )
 
@@ -66,16 +72,12 @@ from werkstatt_lib.api import (
 import json
 import os
 import sys
-
-
 import traceback
 
-
-import webbrowser
 from html import escape
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs
 
 
 class RequestBodyTimeout(Exception):
@@ -108,6 +110,11 @@ class Handler(BaseHTTPRequestHandler):
     # closed after every answer. Belongs with the per-request reset in
     # parse_request and the leftover-body handling after handle_one_request.
     protocol_version = 'HTTP/1.1'
+
+    def setup(self) -> None:
+        from .bootstrap import GoneOnMacWriter
+        super().setup()
+        self.wfile = GoneOnMacWriter(self.wfile)
 
     def handle_one_request(self):
         """Short inactivity deadline for an unopened request, an absolute one for its headers (state.start_header_deadline), the long one once it runs."""
@@ -179,7 +186,7 @@ class Handler(BaseHTTPRequestHandler):
         from .bootstrap import _enabled_environment_flag
         if not _enabled_environment_flag('WERKSTATT_HTTP_LOG'):
             return
-        path = urlparse(getattr(self, 'path', '')).path or '/'
+        path = url_parts(getattr(self, 'path', '')).path or '/'
         status = str(args[1]) if len(args) > 1 else '-'
         print(f"Werkstatt HTTP: {getattr(self, 'command', '-')} {path[:500]} -> {status}", file=sys.stderr)
 
@@ -333,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
         cached = getattr(self, '_werkstatt_json_body', None)
         if cached is not None:
             return cached
-        raw = self.read_body(self._body_limit_for(urlparse(self.path).path))
+        raw = self.read_body(self._body_limit_for(url_parts(self.path).path))
         if not raw:
             data: dict = {}
         else:
@@ -365,7 +372,7 @@ class Handler(BaseHTTPRequestHandler):
             # HTTP/1.0 may legitimately omit it.
             return self.request_version == 'HTTP/1.0'
         try:
-            parsed = urlparse('//' + host_header)
+            parsed = url_parts('//' + host_header)
             host = (parsed.hostname or '').lower()
             port = parsed.port or self.server.server_port
         except Exception:
@@ -386,7 +393,7 @@ class Handler(BaseHTTPRequestHandler):
         if origin == 'null':
             return False
         try:
-            parsed = urlparse(origin)
+            parsed = url_parts(origin)
             host = (parsed.hostname or '').lower()
             port = parsed.port or (443 if parsed.scheme == 'https' else 80)
         except Exception:
@@ -485,7 +492,7 @@ class Handler(BaseHTTPRequestHandler):
         from .bootstrap import IMPORT_KIND_CONTENT_TYPES, UPLOAD_CONTENT_TYPES, ZIP_CONTENT_TYPES
         if path == '/api/upload':
             return UPLOAD_CONTENT_TYPES
-        kind = parse_qs(urlparse(self.path).query).get('kind', [''])[0]
+        kind = parse_qs(url_parts(self.path).query).get('kind', [''])[0]
         return IMPORT_KIND_CONTENT_TYPES.get(kind, ZIP_CONTENT_TYPES)
 
     def _too_large_message(self, path: str, limit: int) -> str:
@@ -554,7 +561,7 @@ class Handler(BaseHTTPRequestHandler):
         from .state import about_info, get_import_job, interface_state_payload, page_summaries, post_summaries, state_payload
         try:
             refresh_backend_language()
-            parsed = urlparse(self.path)
+            parsed = url_parts(self.path)
             path = parsed.path
             if not self._request_host_ok():
                 return self.send_json({'ok': False, 'error': _('Host not allowed.')}, 403)
@@ -637,11 +644,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         from .bootstrap import HOST, MAX_ARCHIVE_BODY_BYTES, MAX_UPLOAD_BODY_BYTES, PROJECT, _localized_thread, refresh_backend_language, unexpected_error_answer
-        from .runtime import open_folder
+        from .runtime import folder_opened, site_opened
         from .state import ImportJobLimitError, _consistent_settings_snapshot, cancel_import_job, forget_import_job, get_import_job, new_import_job, page_summaries, post_summaries, request_server_shutdown, run_import_apply_job, run_import_preview_job, interface_state_payload, safe_index, state_payload, update_import_job
         try:
             refresh_backend_language()
-            parsed = urlparse(self.path)
+            parsed = url_parts(self.path)
             path = parsed.path
             if not self.guard_post_request(path):
                 return
@@ -661,7 +668,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({'ok': True, 'page': page, 'pages': page_summaries(), 'site': read_site_config(PROJECT)})
             if path == '/api/move-links':
                 data = self.read_json()
-                return self.send_json({'ok': True, 'moved': move_links_to_address(PROJECT, data.get('old'), data.get('new')), 'posts': post_summaries(), 'pages': page_summaries()})
+                return self.send_json({'ok': True, 'moved': move_links_to_address(PROJECT, data.get('old'), data.get('new'), data.get('pairs'), data.get('relative'), data.get('skip'), data.get('site', True), data.get('draft')), 'posts': post_summaries(), 'pages': page_summaries(), 'site': read_site_config(PROJECT)})
             if path == '/api/delete-page':
                 ok, made = trashed_by(PROJECT, delete_page, require_entry_slug(self.read_json().get('slug'), 'pages'))
                 payload = {'ok': ok, 'pages': page_summaries(), 'trash': list_trash(PROJECT), 'trashed': made}
@@ -673,7 +680,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({'ok': True, 'trash': list_trash(PROJECT)})
             if path == '/api/restore-trash':
                 data = self.read_json()
-                item = restore_trash_item(PROJECT, data.get('kind', ''), data.get('trash_file', ''))
+                # A post or page also names its files still in the trash (W109-05).
+                item = restore_trash_item_naming_media(PROJECT, data.get('kind', ''), data.get('trash_file', ''))
                 item.pop('sort_date', None)
                 return self.send_json({'ok': True, 'item': item, 'site': read_site_config(PROJECT), 'tags': list_tags(PROJECT), 'categories': list_categories(PROJECT), 'media': list_media(PROJECT), 'posts': post_summaries(), 'pages': page_summaries(), 'trash': list_trash(PROJECT)})
             if path == '/api/purge-trash':
@@ -704,14 +712,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/save-site':
                 data = self.read_json()
                 try:
-                    save_site_form(PROJECT, data)
+                    moved = save_site_offering_links(PROJECT, data)
                 finally:
                     refresh_backend_language()
                 config, css = _consistent_settings_snapshot()
-                return self.send_json({'ok': True, 'site': config, 'structure': structure_summary(config), 'custom_css': css, 'custom_html_warnings': custom_html_problems(config)})
+                return self.send_json({'ok': True, 'site': config, 'structure': structure_summary(config), 'custom_css': css, 'custom_html_warnings': custom_html_problems(config), 'moved_links': moved})
             if path == '/api/save-tag':
-                tags = save_tag(PROJECT, self.read_json())
-                return self.send_json({'ok': True, 'tags': tags, 'categories': list_categories(PROJECT), 'posts': post_summaries(), 'site': read_site_config(PROJECT)})
+                tags, moved = taxonomy_offering_links(PROJECT, save_tag, self.read_json())
+                return self.send_json({'ok': True, 'tags': tags, 'categories': list_categories(PROJECT), 'posts': post_summaries(), 'site': read_site_config(PROJECT), 'moved_links': moved})
             if path == '/api/build':
                 result = build_site(PROJECT)
                 return self.send_json({'ok': True, 'result': result})
@@ -738,7 +746,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/upload':
                 qs = parse_qs(parsed.query)
                 kind = qs.get('kind', ['image'])[0]
-                filename = unquote(qs.get('filename', ['datei'])[0])
+                filename = qs.get('filename', ['datei'])[0]
                 body_path = self.read_body_to_tempfile(MAX_UPLOAD_BODY_BYTES)
                 try:
                     url = consume_uploaded_tempfile(PROJECT, kind, filename, body_path)
@@ -749,7 +757,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({'ok': True, 'media': list_media(PROJECT)})
             if path == '/api/delete-media':
                 data = self.read_json()
-                result = delete_media(PROJECT, data.get('url', ''), bool(data.get('force', False)))
+                # Only a JSON true forces it: the string "false" counted as true and moved a used file (WS-03).
+                result = delete_media(PROJECT, data.get('url', ''), data.get('force') is True)
                 return self.send_json({'ok': True, **result, 'trash': list_trash(PROJECT)})
             if path in ('/api/delete-tags', '/api/delete-categories', '/api/delete-preview'):  # for good, all in one step or none (24.11.2026)
                 data = self.read_json()
@@ -762,16 +771,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({'ok': True, 'tags': list_tags(PROJECT), 'categories': list_categories(PROJECT), 'posts': post_summaries(), 'trash': list_trash(PROJECT), 'site': read_site_config(PROJECT)})
             if path == '/api/merge-tags':
                 data = self.read_json()
-                tags = merge_tags(PROJECT, data.get('source_slugs') or [], data.get('target_name', ''), data.get('target_slug', ''), data.get('source_names'))
-                return self.send_json({'ok': True, 'tags': tags, 'categories': list_categories(PROJECT), 'posts': post_summaries(), 'trash': list_trash(PROJECT), 'site': read_site_config(PROJECT)})
+                tags, moved = taxonomy_offering_links(PROJECT, merge_tags, data.get('source_slugs') or [], data.get('target_name', ''), data.get('target_slug', ''), data.get('source_names'))
+                return self.send_json({'ok': True, 'tags': tags, 'categories': list_categories(PROJECT), 'posts': post_summaries(), 'trash': list_trash(PROJECT), 'site': read_site_config(PROJECT), 'moved_links': moved})
             if path == '/api/rename-category':
                 data = self.read_json()
-                categories = edit_category(PROJECT, data.get('old_name', ''), data.get('new_name', ''), data.get('sort'), data.get('description'), data.get('hide_home'), data.get('hide_feed'))
-                return self.send_json({'ok': True, 'categories': categories, 'posts': post_summaries(), 'trash': list_trash(PROJECT), 'site': read_site_config(PROJECT)})
+                categories, moved = taxonomy_offering_links(PROJECT, edit_category, data.get('old_name', ''), data.get('new_name', ''), data.get('sort'), data.get('description'), data.get('hide_home'), data.get('hide_feed'))
+                return self.send_json({'ok': True, 'categories': categories, 'posts': post_summaries(), 'trash': list_trash(PROJECT), 'site': read_site_config(PROJECT), 'moved_links': moved})
             if path == '/api/merge-categories':
                 data = self.read_json()
-                categories = merge_categories(PROJECT, data.get('names') or [], data.get('target_name', ''))
-                return self.send_json({'ok': True, 'categories': categories, 'posts': post_summaries(), 'trash': list_trash(PROJECT), 'site': read_site_config(PROJECT)})
+                categories, moved = taxonomy_offering_links(PROJECT, merge_categories, data.get('names') or [], data.get('target_name', ''))
+                return self.send_json({'ok': True, 'categories': categories, 'posts': post_summaries(), 'trash': list_trash(PROJECT), 'site': read_site_config(PROJECT), 'moved_links': moved})
             if path == '/api/trash-menu-item':
                 data = self.read_json()
                 trash_menu_item(PROJECT, data.get('menu_key', 'header'), safe_index(data.get('index', 0)), data.get('item', {}))
@@ -795,7 +804,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({'ok': True, 'detail': detail})
             if path == '/api/restore-backup':
                 qs = parse_qs(parsed.query)
-                filename = unquote(qs.get('filename', ['backup.zip'])[0])
+                filename = qs.get('filename', ['backup.zip'])[0]
                 body_path = self.read_body_to_tempfile(MAX_ARCHIVE_BODY_BYTES)
                 try:
                     result = restore_backup(PROJECT, body_path, filename)
@@ -809,7 +818,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/import-preview-job':
                 qs = parse_qs(parsed.query)
                 kind = qs.get('kind', ['posts'])[0]
-                filename = unquote(qs.get('filename', ['import.zip'])[0])
+                filename = qs.get('filename', ['import.zip'])[0]
                 # The slot is taken before the transfer, not after it. Reading
                 # first meant a refused import had already written up to 512 MB
                 # into the project and synced it to disk before saying no.
@@ -854,7 +863,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/import-preview':
                 qs = parse_qs(parsed.query)
                 kind = qs.get('kind', ['posts'])[0]
-                filename = unquote(qs.get('filename', ['import.zip'])[0])
+                filename = qs.get('filename', ['import.zip'])[0]
                 body_path = self.read_body_to_tempfile(MAX_ARCHIVE_BODY_BYTES)
                 try:
                     preview = prepare_import(PROJECT, body_path, filename, kind, consume_source=True)
@@ -863,7 +872,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({'ok': True, 'preview': preview})
             if path == '/api/import-apply':
                 data = self.read_json()
-                result = apply_import(PROJECT, data.get('token', ''), data.get('conflict_strategy', 'skip'), data.get('conflict_map', {}), data.get('project_options', {}))
+                result = import_offering_links(PROJECT, apply_import, data.get('token', ''), data.get('conflict_strategy', 'skip'), data.get('conflict_map', {}), data.get('project_options', {}))
                 return self.send_json({'ok': True, 'result': result, **interface_state_payload()})
             if path == '/api/import-discard':
                 data = self.read_json()
@@ -874,25 +883,21 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/open-backups':
                 backups = PROJECT / 'backups'
                 backups.mkdir(exist_ok=True)
-                open_folder(backups)
-                return self.send_json({'ok': True})
+                return self.send_json(folder_opened(backups))
             if path == '/api/open-exports':
                 exports = PROJECT / 'exports'
                 exports.mkdir(exist_ok=True)
-                open_folder(exports)
-                return self.send_json({'ok': True})
+                return self.send_json(folder_opened(exports))
             if path == '/api/reset':
                 data = self.read_json()
-                result = reset_project(PROJECT, data.get('mode', ''))
+                result = reset_offering_links(PROJECT, data.get('mode', ''))
                 return self.send_json({'ok': True, **result, **interface_state_payload()})
             if path == '/api/open-public':
                 public = PROJECT / 'public'
                 public.mkdir(exist_ok=True)
-                open_folder(public)
-                return self.send_json({'ok': True})
+                return self.send_json(folder_opened(public))
             if path == '/api/open-site':
-                webbrowser.open(f'http://{HOST}:{self.server.server_port}/site/')
-                return self.send_json({'ok': True})
+                return self.send_json(site_opened(f'http://{HOST}:{self.server.server_port}/site/'))
             if path == '/api/shutdown':
                 try:
                     self.send_json({'ok': True, 'shutdown': 'requested'})

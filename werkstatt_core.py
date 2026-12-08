@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Werkstatt – © 2026 Jools – https://kjojo.de
+# GNU AGPL v3 with additional terms under section 7, see LICENSE
 """Compatibility facade for Werkstatt's modular core.
 
 New code should import from ``werkstatt_lib`` modules. Existing callers may continue

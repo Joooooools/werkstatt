@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * Werkstatt – © 2026 Jools – https://kjojo.de
+ * GNU AGPL v3 with additional terms under section 7, see LICENSE */
 :root {
   --bg: #0f1118;
   --panel: #171a24;
@@ -1846,7 +1849,7 @@ body[data-studio-mode="light"] input::placeholder,
 body[data-studio-mode="light"] textarea::placeholder {
   color: #837783;
 }
-body[data-studio-mode="light"] input:focus,
+body[data-studio-mode="light"] input:where(:not([type="checkbox"], [type="radio"])):focus,
 body[data-studio-mode="light"] textarea:focus,
 body[data-studio-mode="light"] select:focus {
   border-color: #A8B9AE;
@@ -4441,7 +4444,7 @@ textarea:focus-visible,
 select:focus-visible,
 summary:focus-visible,
 a:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 button:disabled,
@@ -6707,3 +6710,62 @@ body[data-studio-mode="light"] .design-contrast-note.warning { color: #92400e; }
   body[data-studio-mode="auto"] .design-contrast-note.warning { color: #92400e; }
 }
 .media-file-icon { color: var(--text); }
+
+/* Dialogs in low windows and at high zoom (WV-1): without a note the fields
+   took the row that grows and the buttons the row that shrinks, and the
+   fields could not scroll, so the buttons and the last fields were cut off
+   and out of reach of the mouse. The empty last row keeps the space below
+   the buttons these dialogs always had. The buttons keep their full height:
+   with too little room the card scrolls instead of cutting off the last one.
+   Firefox scrolls a field reached with Tab only when none of it shows: the
+   free room at both edges brings a field that shows only in part into view. */
+.modal-card:has(> #modalText[hidden]),
+.media-info-card {
+  grid-template-rows: auto minmax(0, 1fr) auto 0;
+}
+.modal-fields {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-padding-block: 3rem;
+}
+.modal-actions { min-height: min-content; }
+/* In very low windows a note leaves the fields too little room to show one
+   whole field: there the whole card scrolls, and the buttons stay below.
+   Stacked in a narrow window as well, they would cover most of the card:
+   there they scroll along at its end. */
+@media (max-height: 24rem) {
+  .modal-card,
+  .modal-card:has(> #modalText[hidden]) { grid-template-rows: none; scroll-padding-block: 3rem 7rem; }
+  .modal-fields { min-height: auto; overflow-x: clip; overflow-y: visible; }
+}
+@media (max-height: 24rem) and (max-width: 600px) {
+  .modal-card,
+  .modal-card:has(> #modalText[hidden]) { scroll-padding-block: 3rem; }
+  .modal-actions { position: static; }
+}
+/* The emoji panel ends inside the window, and its last rows stay in reach
+   when the window is low (WV-1). */
+.emoji-panel { max-height: calc(82vh - 1rem); overflow-y: auto; }
+.emoji-grid { max-height: max(5rem, min(260px, calc(82vh - 10rem))); scroll-padding-block: 2.25rem; }
+/* Keyboard focus does not end up under the sticky top bar (WV-2). */
+html { scroll-padding-top: 5rem; }
+@media (min-width: 801px) and (max-width: 900px) {
+  html { scroll-padding-top: 7.5rem; }
+}
+
+/* A-01: field outlines, placeholder text and the focus outline of the fields
+   reach 3:1 and 4.5:1 against their surroundings (WCAG 2.2 1.4.11, 1.4.3). */
+body[data-studio-mode="light"] { --field-line: #8A7C87; --field-placeholder: #6B6170; --field-focus: #5A7865; }
+body[data-studio-mode="dark"] { --field-line: #737B99; --field-placeholder: #A4ABC0; --field-focus: var(--accent); }
+body[data-studio-mode] :is(input, textarea, select) { border-color: var(--field-line); }
+body[data-studio-mode] :is(input, textarea)::placeholder { color: var(--field-placeholder); opacity: 1; }
+body[data-studio-mode] :is(input, textarea, select):focus { border-color: var(--field-focus); }
+body[data-studio-mode="light"] :is(input, textarea, select):focus { box-shadow: 0 0 0 1px var(--field-focus); }
+/* W1: Safari draws no shadow around a list it draws natively, and the focus of the keyboard on it was not seen; it gets the ring of the dark mode. */
+body[data-studio-mode="light"] select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* A-02: the first Tab stop leads past the top bar and the section list. */
+.skip-link { position: absolute; left: .75rem; top: -10rem; z-index: 60; padding: .55rem .9rem; border-radius: var(--radius-sm); background: var(--panel); color: var(--text); border: 2px solid var(--accent); text-decoration: none; font-weight: 600; }
+.skip-link:focus { top: .6rem; }
+.skip-target:focus { outline: none; }
+.skip-target:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * Werkstatt – © 2026 Jools – https://kjojo.de
+ * GNU AGPL v3 with additional terms under section 7, see LICENSE */
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 const THEME_ORDER = ['werkstatt', 'journal', 'notizbuch', 'atelier', 'klar', 'terminal', 'plakat', 'rohbau', 'hypertext', 'zine', 'katalog'];
@@ -32,7 +35,7 @@ function themeLabel(name) { return localizedValue(themeInfo(name).name, name); }
 function themeDescription(name) { return localizedValue(themeInfo(name).description, ''); }
 
 
-const state = { themeCatalog: [], posts: [], pages: [], tags: [], categories: [], media: [], trash: [], site: {}, themes: [], structure: [], currentSlug: null, originalSlug: null, editorRevision: '', currentType: 'post', dirty: false, contentDirty: false, settingsDirty: false, version: '', about: {}, startup: {}, selectedMediaUrl: null, mediaView: 'grid', currentPanel: 'posts', overviewPage: {posts: 1, pages: 1}, overviewSearch: {posts: '', pages: ''}, overviewStatus: {posts: 'all', pages: 'all'}, overviewCategory: {posts: 'all', pages: 'all'}, overviewTag: {posts: 'all', pages: 'all'}, overviewPerPage: 10, overviewSort: {posts:{key:'date', dir:'desc'}, pages:{key:'title', dir:'asc'}}, overviewSelection: {posts: [], pages: []}, trashSelection: [], taxonomySelection: {categories: [], tags: []}, taxonomyView: 'categories', taxonomySearch: '', taxonomySort: {key:'name', dir:'asc'}, safety: {backups: [], exports: [], reports: []}, safetySearch: {backups: '', exports: '', reports: ''}, safetyFilter: {backups: 'all', exports: 'all', reports: 'all'}, reportDetail: null, reportDetailSearch: '', projectCheck: null, stabilityCheck: null, fullRunCheck: null, importPreview: null, importKind: 'posts', importConflictPage: 1, importConflictStrategy: 'skip', importConflictManual: {}, importProjectOptions: {settings:false, structure:false, menus_widgets:false, custom_css:false}, importResult: null, importProgress: null, importProgressTimer: null, operationProgress: null, operationProgressTimer: null, operationProgressShowTimer: null, operationProgressSequence: 0, importDetailPage: {items: 1, media: 1, ignored: 1, ignoredTypes: 1, missingMedia: 1}, importDetailSearch: '', importDetailFilter: 'all', safetyPage: {backups: 1, exports: 1, reports: 1}, safetyPerPage: 8, trashSearch: '', trashType: 'all', trashSort: {key:'deleted_at', dir:'desc'}, lastAutoSlug: '', lastAutoPageMenuLabel: '', editorPreviewVisible: false, editorDetailsExpanded: false, previewBeforeZen: false, previewTimer: null, editorEntry: 0, previewRequest: 0, previewAnswer: 0, previewPendingScroll: null, saveQueue: Promise.resolve(), savesPending: 0, settingsQueue: Promise.resolve(), settingsSavesPending: 0, buildInFlight: false, bulkContentInFlight: false, projectVersion: 0 };
+const state = { themeCatalog: [], posts: [], pages: [], tags: [], categories: [], media: [], trash: [], site: {}, themes: [], structure: [], currentSlug: null, originalSlug: null, editorRevision: '', currentType: 'post', dirty: false, contentDirty: false, settingsDirty: false, version: '', about: {}, startup: {}, selectedMediaUrl: null, mediaView: 'grid', currentPanel: 'posts', overviewPage: {posts: 1, pages: 1}, overviewSearch: {posts: '', pages: ''}, overviewStatus: {posts: 'all', pages: 'all'}, overviewCategory: {posts: 'all', pages: 'all'}, overviewTag: {posts: 'all', pages: 'all'}, overviewPerPage: 10, overviewSort: {posts:{key:'date', dir:'desc'}, pages:{key:'title', dir:'asc'}}, overviewSelection: {posts: [], pages: []}, trashSelection: [], taxonomySelection: {categories: [], tags: []}, taxonomyView: 'categories', taxonomySearch: '', taxonomySort: {key:'name', dir:'asc'}, safety: {backups: [], exports: [], reports: []}, safetySearch: {backups: '', exports: '', reports: ''}, safetyFilter: {backups: 'all', exports: 'all', reports: 'all'}, reportDetail: null, reportDetailSearch: '', projectCheck: null, stabilityCheck: null, fullRunCheck: null, importPreview: null, importKind: 'posts', importConflictPage: 1, importConflictStrategy: 'skip', importConflictManual: {}, importProjectOptions: {settings:false, structure:false, menus_widgets:false, custom_css:false}, importResult: null, importProgress: null, importProgressTimer: null, operationProgress: null, operationProgressTimer: null, operationProgressShowTimer: null, operationProgressSequence: 0, importDetailPage: {items: 1, media: 1, ignored: 1, ignoredTypes: 1, missingMedia: 1}, importDetailSearch: '', importDetailFilter: 'all', safetyPage: {backups: 1, exports: 1, reports: 1}, safetyPerPage: 8, trashSearch: '', trashType: 'all', trashSort: {key:'deleted_at', dir:'desc'}, lastAutoSlug: '', lastAutoPageMenuLabel: '', editorPreviewVisible: false, editorDetailsExpanded: false, previewBeforeZen: false, previewTimer: null, editorEntry: 0, previewRequest: 0, previewAnswer: 0, previewPendingScroll: null, previewFocusCarry: null, saveQueue: Promise.resolve(), savesPending: 0, settingsQueue: Promise.resolve(), settingsSavesPending: 0, buildInFlight: false, bulkContentInFlight: false, projectVersion: 0 };
 
 const el = {
   stateText: $('#stateText'), versionBadge: $('#versionBadge'), saveBtn: $('#saveBtn'), editorDetailsBtn: $('#editorDetailsBtn'), editorDetailsPanel: $('#editorDetailsPanel'), previewBtn: $('#previewBtn'), statusHelp: $('#statusHelp'), buildBtn: $('#buildBtn'), openSiteBtn: $('#openSiteBtn'), openFolderBtn: $('#openFolderBtn'), zenBtn: $('#zenBtn'), quitBtn: $('#quitBtn'),
@@ -336,6 +339,11 @@ function emptyState(title, text, actionHtml = '') {
   const actions = actionHtml ? `<div class="empty-state-actions">${actionHtml}</div>` : '';
   return `<div class="empty-state"><strong>${escapeHtml(title)}</strong><p>${escapeHtml(text)}</p>${actions}</div>`;
 }
+// An error said already with a toast; withButtonBusy does not say it a second time (W107-02).
+function shownError(err) {
+  if (err && typeof err === 'object') err.werkstattShown = true;
+  return err;
+}
 function withButtonBusy(button, label, fn) {
   if (!button) return fn();
   const oldText = button.textContent;
@@ -362,7 +370,8 @@ function withButtonBusy(button, label, fn) {
   announceStatus(busyText || 'Werkstatt is working …', false, 120000);
   return Promise.resolve()
     .then(fn)
-    .catch(err => { console.warn(err); })
+    // An error no one has said yet is said here: before, the publish check, for one, ended without a word (W107-02).
+    .catch(err => { console.warn(err); if (!err?.werkstattShown) toast(err?.message || String(err), true); })
     .finally(() => {
       button.disabled = oldDisabled;
       button.textContent = oldText;
@@ -386,8 +395,17 @@ function setOperationInterfaceBusy(active) {
   document.body.classList.toggle('operation-running', !!active);
   if (active) document.body.setAttribute('aria-busy', 'true');
   else document.body.removeAttribute('aria-busy');
+  syncInterfaceInert();
+}
+
+// The interface stays out of reach while an operation runs or while the
+// first-run setup covers it: Tab would otherwise move to controls hidden
+// behind the setup (WV-3). Whichever ends first leaves the lock to the other.
+function syncInterfaceInert() {
+  const setup = document.getElementById('langSetup');
+  const locked = document.body.classList.contains('operation-running') || (!!setup && !setup.hidden);
   document.querySelectorAll('.topbar, .app-shell').forEach(node => {
-    try { node.inert = !!active; } catch (_) {}
+    try { node.inert = locked; } catch (_) {}
   });
 }
 
@@ -474,6 +492,15 @@ const MODAL_ALT = Symbol('modal-alt');
 function modalDialog({title='Note', text='', fields=[], okText='OK', cancelText='Cancel', altText=''} = {}) {
   return new Promise(resolve => {
     const previousFocus = document.activeElement;
+    // In the preview the focus sits on an element of the frame's own document.
+    // Given back to the frame alone, it went to the frame's body, and the
+    // keyboard lost its place (A-03).
+    let previousInner = null;
+    try { previousInner = previousFocus?.tagName === 'IFRAME' ? previousFocus.contentDocument?.activeElement : null; } catch { previousInner = null; }
+    // A preview drawn anew while the dialog is open replaces that element: the
+    // image at the same place takes the focus then.
+    const previewImage = previousFocus === el.previewFrame ? previewKeyboardImageIndex(el.previewFrame.contentDocument) : null;
+    if (previewImage !== null) state.previewFocusCarry = previewImage;
     el.modalTitle.textContent = tr(title);
     el.modalText.textContent = text ? tr(text) : '';
     el.modalText.hidden = !text;
@@ -536,7 +563,14 @@ function modalDialog({title='Note', text='', fields=[], okText='OK', cancelText=
       if (altButton) altButton.remove();
       el.modal.classList.remove('modal-three-actions');
       document.removeEventListener('keydown', onKey);
-      if (previousFocus && typeof previousFocus.focus === 'function') setTimeout(() => previousFocus.focus(), 0);
+      if (previousFocus && typeof previousFocus.focus === 'function') setTimeout(() => {
+        previousFocus.focus();
+        // An element of a replaced document still counts as connected there.
+        let shown = null;
+        try { shown = previousFocus.contentDocument; } catch { shown = null; }
+        if (previousInner?.isConnected && previousInner.ownerDocument === shown && previousInner !== shown.body && typeof previousInner.focus === 'function') previousInner.focus();
+        else if (previewImage !== null) focusCarriedPreviewImage();
+      }, 0);
       resolve(value);
     };
     const collect = () => {
@@ -1496,6 +1530,8 @@ function switchPanel(name) {
   if (name === 'import') renderImport();
   if (name === 'safety') renderSafety();
   if (name === 'trash') renderTrash();
+  // Drawn when opened, like the trash: deleting a post left its category in the list (W110-02).
+  if (name === 'tags') renderTags();
   if (mediaMode) renderMedia();
   if (el.workspacePane) el.workspacePane.scrollTop = 0;
   if (el.mediaWorkspace) el.mediaWorkspace.scrollTop = 0;
@@ -1672,6 +1708,7 @@ function maybeShowLanguageSetup() {
   // and the backups must stay reachable instead of a dialog that cannot close.
   if (!el.langSetup || state.site?.setup_completed === 'yes' || state.setupBlocked) return;
   el.langSetup.hidden = false;
+  syncInterfaceInert();
   el.setupLanguageStep.hidden = false;
   el.setupProjectStep.hidden = true;
   setTimeout(() => el.setupLanguageStep.querySelector('[data-lang-choice="en"]')?.focus(), 0);
@@ -1708,6 +1745,7 @@ function maybeShowLanguageSetup() {
       await initializeFirstProject(selectedLanguage, profile);
       await loadState();
       el.langSetup.hidden = true;
+      syncInterfaceInert();
       switchPanel('posts');
       toast(profile === 'sample' ? 'Sample project created.' : 'Empty project created.');
     } catch (err) {
@@ -1957,7 +1995,7 @@ function renderStateWarning() {
 
 function renderPosts() {
   const term = el.postSearch.value.trim().toLowerCase(); el.postList.innerHTML = '';
-  const posts = state.posts.filter(post => !term || `${post.title} ${post.summary} ${(post.tags || []).join(' ')} ${post.status}`.toLowerCase().includes(term));
+  const posts = state.posts.filter(post => !term || `${post.title} ${post.summary} ${(post.tags || []).join(' ')} ${post.status} ${contentSearchStatusTerms(post)}`.toLowerCase().includes(term));
   if (!posts.length) {
     el.postList.innerHTML = term
       ? emptyState('No results', 'No posts matched your search.')
@@ -2082,6 +2120,8 @@ async function loadFullContentPayload(type, slug, updates = {}) {
     if (!payload.date) payload.date = item.date || localDateTimeValue();
     payload.modified = localDateTimeValue();
     if (Array.isArray(payload.tags)) payload.tags = joinTagValues(payload.tags);
+    // The summary written, not the one the lists make of the text (W-03).
+    if (updates.summary === undefined) payload.summary = item.own_summary || '';
   }
   return payload;
 }
@@ -2120,7 +2160,7 @@ function contentPayloadFromItem(type, item, updates = {}) {
     status: item.status || 'entwurf',
     category: item.category || '',
     tags: Array.isArray(item.tags) ? joinTagValues(item.tags) : (item.tags || ''),
-    summary: item.summary || '',
+    summary: item.own_summary || '',
     featured_image: item.featured_image || '',
     image: item.image || '',
     seo_title: item.seo_title || '',
@@ -2153,6 +2193,22 @@ function contentSearchStatusTerms(item) {
   if (status === 'stabil') return `stabil stable ${visible}`;
   if (status === 'archiviert') return `archiviert archived ${visible}`;
   return `${status} ${visible}`.trim();
+}
+// A search finds the words its list shows, not only those the data keeps (W101-01, W101-02): a use as mediaUseHtml
+// shows it, "Prefix: value", with the value of the user untranslated (W101-02a).
+function mediaUseSearchText(use) {
+  const text = String(use || '');
+  const match = text.match(/^([^:]+):\s*(.*)$/);
+  if (!match) return text;
+  const userValue = ['Post', 'Page', 'Widget'].includes(match[1]);
+  return `${text} ${tr(match[1])}: ${userValue ? match[2] : tr(match[2])}`;
+}
+function mediaSearchText(item) {
+  return `${item.name || ''} ${item.url || ''} ${(item.used_by || []).map(mediaUseSearchText).join(' ')}`.toLowerCase();
+}
+function trashSearchText(item) {
+  const status = item.status ? contentSearchStatusTerms({status: item.status}) : '';
+  return `${item.kind_label || ''} ${tr(item.kind_label || '')} ${item.kind || ''} ${item.title || ''} ${item.slug || ''} ${item.status || ''} ${status} ${trashDeletedAtLabel(item)} ${item.display_deleted_at || ''}`.toLowerCase();
 }
 
 // Whether the entry saved now is no longer the one a refused save loaded.
@@ -2239,7 +2295,7 @@ async function bulkTrashContent(type) {
   await stopOperationProgress(progressToken);
   state.bulkContentInFlight = false;
   setSelectedSlugs(type, failures.map(item => item.slug).filter(Boolean));
-  closeEditorState(); renderPosts(); renderPages(); renderContentOverview(type); renderTrash(); renderMenuEditor(true); renderWidgetEditor(true); renderStructurePreview();
+  closeEditorState(); renderPosts(); renderPages(); renderContentOverview(type); renderTrash(); renderTags(); renderMenuEditor(true); renderWidgetEditor(true); renderStructurePreview();
   if (failures.length) {
     const detail = failures[0]?.message ? ` ${failures[0].message}` : '';
     toast(trf('{done} of {total} entries moved to trash; {failed} failed.{detail}', {done: completed, total: slugs.length, failed: failures.length, detail}), true);
@@ -2317,7 +2373,7 @@ function overviewItems(type) {
     const statusOk = statusValue === 'all'
       || (statusValue === 'missing_media' ? missing : false)
       || (statusValue === 'needs_review' ? needsReview : false)
-      || (statusValue === 'geplant' ? !!item.scheduled : (normalizedContentStatus(item.status) === statusValue && !(statusValue === 'veröffentlicht' && (item.scheduled || item.held_back))));
+      || (statusValue === 'geplant' ? !!item.scheduled : (normalizedContentStatus(item.status) === statusValue && !item.scheduled && !item.held_back));
     return searchOk && statusOk;
   });
   return sortItems(items, state.overviewSort[type]);
@@ -2388,7 +2444,7 @@ function renderContentOverview(type) {
             trf(isPage ? 'Manage pages' : 'Manage posts'),
             items.length === 1 ? trf('1 entry') : trf('{n} entries', {n: items.length}),
             ...(reviewCount ? [trf('{n} need review', {n: reviewCount})] : []),
-            ...(missingCount ? [trf('{n} with missing media', {n: missingCount})] : []),
+            ...(missingCount ? [trf('{n} with missing imported media', {n: missingCount})] : []),
           ].join(' · ')}</span>
         </div>
         <div class="workspace-actions">
@@ -2406,7 +2462,7 @@ function renderContentOverview(type) {
           <option value="stabil"${statusValue === 'stabil' ? ' selected' : ''}>Stable</option>
           <option value="archiviert"${statusValue === 'archiviert' ? ' selected' : ''}>Archived</option>
           <option value="needs_review"${statusValue === 'needs_review' ? ' selected' : ''}>Needs review</option>
-          <option value="missing_media"${statusValue === 'missing_media' ? ' selected' : ''}>With missing media</option>
+          <option value="missing_media"${statusValue === 'missing_media' ? ' selected' : ''}>With missing imported media</option>
           ${isPage ? '' : `<option value="geplant"${statusValue === 'geplant' ? ' selected' : ''}>Scheduled</option>`}
         </select>
         ${choices ? `<select id="overviewCategory" aria-label="${escapeHtml(trf('Filter by category'))}">
@@ -2716,7 +2772,7 @@ async function deleteContentItem(type, slug) {
     await refreshContentState();
     invalidateDerivedChecks(false);
     if (state.currentSlug === slug) closeEditorState();
-    renderPosts(); renderPages(); renderContentOverview(type); renderTrash(); renderMenuEditor(true); renderWidgetEditor(true); renderStructurePreview();
+    renderPosts(); renderPages(); renderContentOverview(type); renderTrash(); renderTags(); renderMenuEditor(true); renderWidgetEditor(true); renderStructurePreview();
     toast(trf('{label} moved to trash.', {label: tr(label)}));
   } catch (err) { toast(err.message, true); }
 }
@@ -2882,8 +2938,9 @@ async function saveSettingsNow(showToast, behindAnother) {
     if (showToast) toast('Settings saved.');
     const slips = saved?.custom_html_warnings || [];
     if (showToast && slips.length) toast(`${tr('Settings saved.')} ${slips.join(' ')}`, true);
+    followMovedLinks(saved?.moved_links);
     await previewCurrent(false);
-  } catch (err) { toast(err.message, true); throw err; }
+  } catch (err) { toast(err.message, true); throw shownError(err); }
 }
 async function askToEnableSidebar() {
   const widgets = collectWidgets();
@@ -2999,12 +3056,12 @@ function warnUnreadableDate(entry, isPost = false) {
 function fillPost(post) {
   warnUnreadableDate(post, true);
   state.currentType = 'post'; state.currentSlug = post.slug; state.originalSlug = post.slug; state.editorRevision = post.revision || ''; state.lastAutoSlug = ''; state.lastAutoPageMenuLabel = ''; updateTypeUi();
-  el.title.value = post.title || ''; el.slug.value = post.slug || ''; state.editorDateUnreadable = !!post.date_unreadable; el.date.value = post.date_unreadable ? '' : normalizeDateTimeInput(post.date || ''); el.modified.value = normalizeDateTimeInput(post.modified || post.date || ''); updateModifiedDisplay(el.modified.value); el.status.value = normalizedContentStatus(post.status) || 'entwurf'; el.category.value = post.category || ''; el.tags.value = joinTagValues(post.tags); el.summary.value = post.summary || ''; el.featuredImage.value = post.featured_image || ''; el.featuredImageCaption.value = post.featured_image_caption || ''; el.postImage.value = post.image || ''; el.postImageAlt.value = post.image_alt || ''; el.postSortOrder.value = post.sort_order || ''; el.seoTitle.value = post.seo_title || ''; el.postMetaDescription.value = post.meta_description || ''; el.canonical.value = post.canonical || ''; setRobotsEditor('content', post.robots || 'index,follow', post.googlebot_robots || '', post.googlebot_news_robots || '', post.bing_robots || ''); loadEditorBody(post.body || ''); updateCounters(); updateStatusHelp();
+  el.title.value = post.title || ''; el.slug.value = post.slug || ''; state.editorDateUnreadable = !!post.date_unreadable; el.date.value = post.date_unreadable ? '' : normalizeDateTimeInput(post.date || ''); el.modified.value = normalizeDateTimeInput(post.modified || post.date || ''); updateModifiedDisplay(el.modified.value); el.status.value = normalizedContentStatus(post.status) || 'entwurf'; el.category.value = post.category || ''; el.tags.value = joinTagValues(post.tags); el.summary.value = post.own_summary || ''; el.featuredImage.value = post.featured_image || ''; el.featuredImageCaption.value = post.featured_image_caption || ''; el.postImage.value = post.image || ''; el.postImageAlt.value = post.image_alt || ''; el.postSortOrder.value = post.sort_order || ''; el.seoTitle.value = post.seo_title || ''; el.postMetaDescription.value = post.meta_description || ''; el.canonical.value = post.canonical || ''; setRobotsEditor('content', post.robots || 'index,follow', post.googlebot_robots || '', post.googlebot_news_robots || '', post.bing_robots || ''); loadEditorBody(post.body || ''); updateCounters(); updateStatusHelp();
 }
 function fillPage(page) {
   warnUnreadableDate(page);
-  state.currentType = 'page'; state.currentSlug = page.slug; state.originalSlug = page.slug; state.editorRevision = page.revision || ''; state.lastAutoSlug = ''; state.lastAutoPageMenuLabel = (page.menu_label || page.title || '') === (page.title || '') ? (page.menu_label || page.title || '') : ''; updateTypeUi();
-  el.title.value = page.title || ''; el.slug.value = page.slug || ''; state.editorDateUnreadable = !!page.date_unreadable; el.date.value = page.date_unreadable ? '' : normalizeDateTimeInput(page.date || ''); el.modified.value = normalizeDateTimeInput(page.modified || page.date || ''); updateModifiedDisplay(el.modified.value); el.status.value = normalizedContentStatus(page.status) || 'entwurf'; el.category.value = ''; el.tags.value = ''; el.summary.value = page.summary || ''; el.featuredImage.value = ''; el.featuredImageCaption.value = ''; el.postImage.value = page.image || ''; el.postImageAlt.value = page.image_alt || ''; el.seoTitle.value = page.seo_title || ''; el.postMetaDescription.value = page.meta_description || ''; el.canonical.value = page.canonical || ''; setRobotsEditor('content', page.robots || 'index,follow', page.googlebot_robots || '', page.googlebot_news_robots || '', page.bing_robots || ''); el.pageMenuLabel.value = page.menu_label || page.title || ''; el.pageSortOrder.value = page.sort_order || '100'; el.pageShowInMenu.checked = (page.show_in_menu || 'no') !== 'no'; loadEditorBody(page.body || ''); updateCounters(); updateStatusHelp();
+  state.currentType = 'page'; state.currentSlug = page.slug; state.originalSlug = page.slug; state.editorRevision = page.revision || ''; state.lastAutoSlug = ''; const shownMenuLabel = page.menu_label || pageMenuLabelFrom(page.title); state.lastAutoPageMenuLabel = [page.title || '', pageMenuLabelFrom(page.title)].includes(shownMenuLabel) ? shownMenuLabel : ''; updateTypeUi();
+  el.title.value = page.title || ''; el.slug.value = page.slug || ''; state.editorDateUnreadable = !!page.date_unreadable; el.date.value = page.date_unreadable ? '' : normalizeDateTimeInput(page.date || ''); el.modified.value = normalizeDateTimeInput(page.modified || page.date || ''); updateModifiedDisplay(el.modified.value); el.status.value = normalizedContentStatus(page.status) || 'entwurf'; el.category.value = ''; el.tags.value = ''; el.summary.value = page.summary || ''; el.featuredImage.value = ''; el.featuredImageCaption.value = ''; el.postImage.value = page.image || ''; el.postImageAlt.value = page.image_alt || ''; el.seoTitle.value = page.seo_title || ''; el.postMetaDescription.value = page.meta_description || ''; el.canonical.value = page.canonical || ''; setRobotsEditor('content', page.robots || 'index,follow', page.googlebot_robots || '', page.googlebot_news_robots || '', page.bing_robots || ''); el.pageMenuLabel.value = shownMenuLabel; el.pageSortOrder.value = page.sort_order || '100'; el.pageShowInMenu.checked = (page.show_in_menu || 'no') !== 'no'; loadEditorBody(page.body || ''); updateCounters(); updateStatusHelp();
 }
 // base_revision is the saved state the editor opened. Werkstatt refuses the
 // save when the entry was saved elsewhere since (U-04).
@@ -3103,10 +3160,10 @@ async function saveEntryNow(entry, behindAnother, showToast) {
     await refreshMedia(false);
     if (showToast) toast('Saved.');
     if (stillOpen) await previewCurrent(false);
-    offerMovedLinks((isPage ? data.page : data.post)?.moved_links).catch(() => {});
+    followMovedLinks((isPage ? data.page : data.post)?.moved_links);
     return data;
   } catch (err) {
-    if (showToast) toast(err.message, true);
+    if (showToast) { toast(err.message, true); shownError(err); }
     throw err;
   }
 }
@@ -3115,27 +3172,83 @@ async function saveEntryNow(entry, behindAnother, showToast) {
 // are named here, and Werkstatt offers to move their links. Nothing happens on
 // its own, and the question never lands on another dialog or a running
 // operation: it waits until the interface is quiet (TP-4).
+// Saves made on the way to a build may move addresses: their offers are collected, answered, and only then
+// is the website built, so that what is built holds what was chosen (N03).
+// The footer text and widget texts of the form, as moved_links.moved_draft gave them back: only the links differ.
+function takeMovedDraft(moved) {
+  if (typeof moved.footer_text === 'string' && moved.footer_text !== el.footerText.value) el.footerText.value = moved.footer_text;
+  const rows = $$('#widgetList .widget-row').filter(row => { const item = widgetItemFromRow(row); return item.title || item.type; });
+  (Array.isArray(moved.widgets) ? moved.widgets : []).forEach((widget, index) => {
+    const field = rows[index]?.querySelector('[data-field="text"]');
+    if (field && typeof widget?.text === 'string' && widget.text !== field.value.trim()) field.value = widget.text;
+  });
+}
+function followMovedLinks(moved) {
+  if (Array.isArray(state.collectedMovedLinks)) { if (moved) state.collectedMovedLinks.push(moved); return; }
+  offerMovedLinks(moved).catch(() => {});
+}
+// One save after the other, each offer answered before the next save: a second change that moves an address the
+// first one just moved links to finds those links then (T03). The open entry goes first, so that links moved by the
+// change of the structure do not meet it unsaved; it is read again if its file changes.
+async function saveSettlingMovedLinks() {
+  if (!state.settingsDirty && !state.contentDirty) return;
+  const steps = [
+    async () => { if (state.contentDirty && editorHoldsUntouchedNewEntry()) setClean('content'); if (state.contentDirty) await saveCurrent(false); },
+    async () => { if (state.settingsDirty) await saveSettings(false); },
+  ];
+  for (const step of steps) {
+    state.collectedMovedLinks = [];
+    let offers = [];
+    // The entry is saved without its own message on the way to a build or a check; a refused save (a post
+    // without a title) only put the cursor into the field and said nothing (W110-01). An error not yet shown
+    // is said here, once, for every caller.
+    try { await step(); }
+    catch (err) { if (!err?.werkstattShown) { toast(err?.message || String(err), true); shownError(err); } throw err; }
+    finally { offers = state.collectedMovedLinks || []; state.collectedMovedLinks = null; }
+    for (const moved of offers) await offerMovedLinks(moved);
+  }
+}
+// True when links were moved.
 async function offerMovedLinks(moved) {
-  if (!moved || (!moved.entries && !(moved.kept || []).length)) return;
+  const own = Number(moved?.own_html_links || 0);
+  // Links in the own HTML of head and body are named, not changed: that HTML is code of its own (V102-01).
+  const ownNote = own ? ' ' + trf('Your custom HTML in the head or at the end still links to old addresses ({count}). Please change these links there yourself.', {count: String(own)}) : '';
+  if (!moved || (!moved.entries && !(moved.kept || []).length && !own)) return false;
   const busy = () => !el.modal.hidden || (el.operationProgress && !el.operationProgress.hidden);
   for (let waited = 0; busy() && waited < 900; waited += 1) await new Promise(resolve => setTimeout(resolve, 200));
-  if (busy()) return;
+  if (busy()) return false;
   const quote = uiLanguage() === 'en' ? ['“', '”'] : ['„', '“'];
   // Only pages whose head has no place for the date they show link there: nothing to offer, but they are named (AP-78).
   if (!moved.entries) {
-    toast(trf('Still linking to the old address {old}: {titles}. Werkstatt leaves it as it is, so that the date it shows stays. Please change the link there yourself.',
-      {old: moved.old, titles: moved.kept.map(row => quote[0] + row.title + quote[1]).join(', ')}));
-    return;
+    if ((moved.kept || []).length) toast(trf('Still linking to the old address {old}: {titles}. Werkstatt leaves it as it is, so that the date it shows stays. Please change the link there yourself.',
+      {old: moved.old, titles: moved.kept.map(row => quote[0] + row.title + quote[1]).join(', ')}) + ownNote);
+    else toast(ownNote.trim());
+    return false;
   }
   const titles = (moved.titles || []).map(title => quote[0] + title + quote[1]).join(', ') + (moved.entries > (moved.titles || []).length ? ', …' : '');
-  const text = trf(moved.entries === 1
-    ? 'One post or page still links to the old address {old}: {titles}. Werkstatt can point the links at {new}. Nothing else is changed.'
-    : '{count} posts and pages still link to the old address {old}: {titles}. Werkstatt can point the links at {new}. Nothing else is changed.', {count: String(moved.entries), old: moved.old, new: moved.new, titles});
-  if ((await modalDialog({title: 'Links to the old address', text, okText: 'Update links', cancelText: 'Leave as they are'})) === null) return;
+  // After a change of the structure the links lead to several old addresses, each with its new one (V102-01).
+  const several = Array.isArray(moved.pairs);
+  const text = trf(several
+    ? (moved.entries === 1
+      ? 'One post or page still links to old addresses of the website, e.g. {old}: {titles}. Werkstatt can point the links at the new addresses. Nothing else is changed.'
+      : '{count} posts and pages still link to old addresses of the website, e.g. {old}: {titles}. Werkstatt can point the links at the new addresses. Nothing else is changed.')
+    : (moved.entries === 1
+      ? 'One post or page still links to the old address {old}: {titles}. Werkstatt can point the links at {new}. Nothing else is changed.'
+      : '{count} posts and pages still link to the old address {old}: {titles}. Werkstatt can point the links at {new}. Nothing else is changed.'), {count: String(moved.entries), old: moved.old, new: moved.new, titles});
+  if ((await modalDialog({title: several ? 'Links to old addresses' : 'Links to the old address', text, okText: 'Update links', cancelText: 'Leave as they are'})) === null) { if (ownNote) toast(ownNote.trim()); return false; }
   try {
-    const data = await api('/api/move-links', {method:'POST', body: JSON.stringify({old: moved.old, new: moved.new})});
+    // What the offer named comes back as it was: references relative to their page and what an import brought (WS-103-03, T02).
+    const scope = {relative: moved.relative, skip: moved.skip, site: moved.site === true ? undefined : moved.site};
+    // Settings not saved yet bring their footer text and widgets along: they come back with the same links moved, or
+    // saving them afterwards wrote the old links back over the ones just moved (U03).
+    const draft = state.settingsDirty ? {footer_text: el.footerText.value, widgets: collectWidgets()} : undefined;
+    if (draft) scope.draft = draft;
+    const data = await api('/api/move-links', {method:'POST', body: JSON.stringify(several ? {pairs: moved.pairs, ...scope} : {old: moved.old, new: moved.new, ...scope})});
     state.posts = data.posts || state.posts;
     state.pages = data.pages || state.pages;
+    // The footer text and the widgets may have followed too: the form shows them as saved, unless it holds changes.
+    if (data.site && !state.settingsDirty) { state.site = data.site; fillSettings(); rememberSettingsBase(); renderMenuEditor(); renderWidgetEditor(); }
+    else if (draft && data.moved?.draft) takeMovedDraft(data.moved.draft);
     invalidateDerivedChecks(false);
     renderPosts(); renderPages();
     if (state.currentPanel === 'posts' || state.currentPanel === 'pages') renderContentOverview(state.currentPanel);
@@ -3145,8 +3258,9 @@ async function offerMovedLinks(moved) {
     // A page whose head has no place for the date it shows stays as it is, or that date had changed (AP-75).
     const kept = (data.moved?.kept || []).map(row => quote[0] + row.title + quote[1]).join(', ');
     toast(trf(data.moved?.links === 1 ? 'One link updated.' : '{count} links updated.', {count: String(data.moved?.links || 0)})
-      + (kept ? ' ' + trf('Not updated, so that the date it shows stays: {titles}. Please change the link there yourself.', {titles: kept}) : ''));
-  } catch (err) { toast(err.message, true); }
+      + (kept ? ' ' + trf('Not updated, so that the date it shows stays: {titles}. Please change the link there yourself.', {titles: kept}) : '') + ownNote);
+    return true;
+  } catch (err) { toast(err.message, true); return false; }
 }
 // Until a preview document has loaded, previewPendingScroll holds the place it
 // is to get, because the document itself still reads 0. Once the reader
@@ -3164,6 +3278,11 @@ function followReaderWhileLoading(answer, previousDocument) {
   }
   const view = doc.defaultView;
   if (!view) return;
+  // The images are bound once the document is read. Its load waits for every
+  // picture, and in Chromium a document replaced quickly could wait on them
+  // without end: no load came, and its images were not editable (A-03).
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', () => bindPreviewImageEditing(), {once: true});
+  else bindPreviewImageEditing();
   // The listener belongs to this document: once a newer one replaces it, it
   // no longer scrolls and is discarded together with the listener.
   const follow = () => {
@@ -3171,6 +3290,42 @@ function followReaderWhileLoading(answer, previousDocument) {
   };
   if (view.scrollY) follow();
   view.addEventListener('scroll', follow, {passive: true});
+  if (previewDeliversEvents(doc)) return;
+  // Safari hands no event of this frame on (L-06): its place is read once a
+  // frame while it loads. Only a change is the reader's; the new document
+  // starts at the top, and that 0 must not replace the place it is to get.
+  // Its images are bound as soon as it is read, as DOMContentLoaded would.
+  let seen = view.scrollY;
+  const look = () => {
+    let current = null;
+    try { current = el.previewFrame.contentDocument; } catch { return; }
+    if (answer !== state.previewAnswer || current !== doc) return;
+    if (doc.readyState !== 'loading') bindPreviewImageEditing();
+    if (state.previewPendingScroll === null) return;
+    if (view.scrollY !== seen) {
+      seen = view.scrollY;
+      state.previewPendingScroll = seen;
+    }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+}
+// L-06, L-07: the preview is a frame without scripts. Safari hands none of its
+// events - no scroll, no click, no key - to the listeners Werkstatt gives it;
+// Chrome and Firefox do. Asked once per document by an event of its own.
+const previewEventsAsked = new WeakMap();
+function previewDeliversEvents(doc) {
+  if (!doc) return false;
+  if (previewEventsAsked.has(doc)) return previewEventsAsked.get(doc);
+  let delivered = false;
+  try {
+    const heard = () => { delivered = true; };
+    doc.addEventListener('werkstatt-probe', heard);
+    doc.dispatchEvent(new Event('werkstatt-probe'));
+    doc.removeEventListener('werkstatt-probe', heard);
+  } catch { delivered = false; }
+  previewEventsAsked.set(doc, delivered);
+  return delivered;
 }
 async function previewCurrent(showToast = true) {
   if (!document.body.classList.contains('editor-mode') && showToast) {
@@ -3215,6 +3370,11 @@ async function previewCurrent(showToast = true) {
       bindPreviewImageEditing();
       if (place) { try { el.previewFrame.contentWindow.scrollTo(0, place); } catch (err) { /* preview not scrollable */ } }
     };
+    // The keyboard's place is read from the document shown. One not bound yet
+    // had no focus of its own, so the place found before stays (A-03).
+    // While a dialog is open the place is the one it was opened from.
+    const carry = previewKeyboardImageIndex(previousDocument);
+    if (el.modal.hidden && (carry !== null || !previousDocument || boundPreviewDocuments.has(previousDocument))) state.previewFocusCarry = carry;
     el.previewFrame.srcdoc = data.html;
     followReaderWhileLoading(answer, previousDocument);
     if (showToast) toast('Preview updated.');
@@ -3223,6 +3383,7 @@ async function previewCurrent(showToast = true) {
 async function buildSite(showToast = true, showProgress = true) {
   // Only one build at a time: fast double-clicks (e.g. on "Open website") would otherwise stack multiple builds. The server serializes additionally.
   if (state.buildInFlight) { toast('The website is currently being built — please wait …'); return null; }
+  try { await saveSettlingMovedLinks(); } catch (err) { return null; }
   state.buildInFlight = true;
   document.body.classList.add('is-building');
   const run = async update => {
@@ -3234,6 +3395,7 @@ async function buildSite(showToast = true, showProgress = true) {
     update({message:'Applying the result …', detail:'Updating structure and check status.'});
     if (data.result.structure) { state.structure = data.result.structure; renderStructurePreview(); }
     invalidateDerivedChecks(state.currentPanel === 'safety');
+    await followDueScheduledPosts();
     const warn = (data.result.warnings || []).length ? ' ' + tr('Warning: URL conflicts in the structure.') : '';
     const heldBack = data.result.held_back || [];
     const held = heldBack.length ? ' ' + trf('Held back, the date cannot be read ({count}): {names}.', {count: heldBack.length, names: heldBack.slice(0, 5).join(', ') + (heldBack.length > 5 ? ' …' : '')}) : '';
@@ -3247,8 +3409,28 @@ async function buildSite(showToast = true, showProgress = true) {
     return showProgress
       ? await runOperationProgress({title:'Building website', message:'Preparing the build …', detail:'The output remains fully local.'}, run)
       : await run(() => {});
-  } catch (err) { toast(err.message, true); throw err; }
+  } catch (err) { toast(err.message, true); throw shownError(err); }
   finally { state.buildInFlight = false; document.body.classList.remove('is-building'); }
+}
+// A scheduled post whose time has come is on the website after a build. The
+// lists, the status filter and the choice of link targets still had it as
+// scheduled until Werkstatt was loaded anew (WN-03). The publish check, the
+// stability report and the full run build as well. Only the posts are read
+// again, and only while one is scheduled: settings and editor stay as they
+// are. The overview shown is drawn anew with its filters, page and selection.
+// The note under the status of an open post is read again after every build,
+// from the editor's own fields: it still said "Scheduled: not on the website
+// yet" (WN-03 C). Settings saved before the build read the posts already, and
+// then no post was left scheduled to bring the note along (WN-03 D).
+async function followDueScheduledPosts() {
+  if (document.body.classList.contains('editor-mode')) updateStatusHelp();
+  if (!(state.posts || []).some(item => item?.scheduled)) return;
+  try {
+    const data = await api('/api/state');
+    if (Array.isArray(data.posts)) state.posts = data.posts;
+    renderPosts();
+    if (state.currentPanel === 'posts') renderContentOverview('posts');
+  } catch { /* they follow with the next load */ }
 }
 async function saveIfDirty() {
   if (state.settingsDirty) await saveSettings(false);
@@ -3263,6 +3445,7 @@ async function openSite() {
   const hadUnsaved = state.settingsDirty || state.contentDirty;
   if (btn) { btn.disabled = true; btn.textContent = tr('Building …'); }
   try {
+    await saveSettlingMovedLinks();
     await runOperationProgress({title:'Preparing website', message:'Saving pending changes …', detail:'The local website will then be rebuilt and opened.'}, async update => {
       const data = await buildSite(false, false);
       if (!data) return;
@@ -3275,6 +3458,7 @@ async function openSite() {
 }
 async function openPublicFolder() {
   try {
+    await saveSettlingMovedLinks();
     await runOperationProgress({title:'Preparing upload folder', message:'Rebuilding the website …', detail:'Werkstatt will then open the local public/ folder.'}, async update => {
       const data = await buildSite(false, false);
       if (!data) return;
@@ -3293,7 +3477,8 @@ async function confirmQuit() {
   const choice = await modalDialog({title: 'Quit with unsaved changes?', text: 'There are unsaved changes. Save them before quitting, or discard them?', okText: 'Save and quit', altText: 'Discard and quit', cancelText: 'Cancel'});
   if (choice === null) return false;
   if (choice === MODAL_ALT) { setClean('both'); return true; }
-  try { await saveIfDirty(); } catch (err) { toast(err.message, true); return false; }
+  // An offer to move links that this save brings is answered first: after it the project is replaced or Werkstatt is gone.
+  try { await saveSettlingMovedLinks(); } catch (err) { toast(err.message, true); return false; }
   if (state.dirty) { toast('Werkstatt stays open: something changed while saving. Save again or quit.'); return false; }
   return true;
 }
@@ -3313,7 +3498,8 @@ async function settleUnsavedChanges(title, text) {
   const choice = await modalDialog({title, text, okText: 'Save and continue', altText: 'Discard and continue', cancelText: 'Cancel'});
   if (choice === null) return false;
   if (choice === MODAL_ALT) return 'discard';
-  try { await saveIfDirty(); } catch (err) { toast(err.message, true); return false; }
+  // An offer to move links that this save brings is answered first: after it the project is replaced or Werkstatt is gone.
+  try { await saveSettlingMovedLinks(); } catch (err) { toast(err.message, true); return false; }
   if (state.contentDirty || state.settingsDirty) { toast('Something changed while saving. Please try again.', true); return false; }
   return true;
 }
@@ -3647,9 +3833,11 @@ function inlineMarkdownReading(source) {
   const rewrite = (pattern, build) => {
     const value = items.map(item => item.c).join('');
     const next = []; let done = 0;
+    // One by one: spread into push, a long text passed more arguments than a call takes (NG-06).
+    const add = part => { for (const item of part) next.push(item); };
     pattern.lastIndex = 0;
-    for (let match; (match = pattern.exec(value));) { next.push(...items.slice(done, match.index)); next.push(...build(match, items.slice(match.index, match.index + match[0].length))); done = match.index + match[0].length; }
-    next.push(...items.slice(done));
+    for (let match; (match = pattern.exec(value));) { add(items.slice(done, match.index)); add(build(match, items.slice(match.index, match.index + match[0].length))); done = match.index + match[0].length; }
+    add(items.slice(done));
     items = next;
   };
   rewrite(/(?<![`\\])(`+)(?!`)(.+?)(?<!`)\1(?!`)/gsu, (match, found) => {
@@ -3860,6 +4048,18 @@ function markdownLabelText(text) {
   const masked = typed.replace(/\\[\s\S]|[\[\]]/g, match => match.length === 2 ? match : '\\' + match);
   return /(?:^|[^\\])(?:\\\\)*\\$/.test(masked) ? masked + '\\' : masked;
 }
+// The text of an image or a link a media dialog writes: it describes a file
+// and is read back as written. A file name like "bracket]test.png" broke the
+// image, "a*b*c.txt" came out in italics (WS-06), "++Titel++" underlined and
+// "<!--x-->" vanished (WS-14). An underscore is masked only where it could
+// start or end emphasis, a plus only beside another: "mein_bild", "a+b" stay.
+function markdownPlainText(text) {
+  const masked = String(text || '').replace(/[\\`*~\[\]<]/g, '\\$&');
+  const word = /[\p{L}\p{N}]/u;
+  return masked
+    .replace(/_/g, (mark, at, all) => word.test(all[at - 1] || '') && word.test(all[at + 1] || '') ? mark : '\\_')
+    .replace(/\+/g, (mark, at, all) => all[at - 1] === '+' || all[at + 1] === '+' ? '\\+' : mark);
+}
 function buildLinkMarkup(text, url, opts = {}) {
   const label = text || url;
   // Only what was ticked: a new window adds nothing of its own (round M).
@@ -3892,7 +4092,7 @@ function markdownLinks(text) {
   while (index < source.length) {
     if (source[index] !== '[' || (index > 0 && source[index - 1] === '!') || markdownCharacterIsEscaped(source, index)) { index++; continue; }
     const labelStart = index + 1;
-    const close = markdownLinkLabelEnd(source, labelStart);
+    const close = markdownLinkLabelEnd(source, labelStart, blockStarts);
     if (close <= labelStart || !markdownBracketsBalance(source, labelStart, close)) { index++; continue; }
     let crossesBlock = false;
     for (let at = source.indexOf('\n', labelStart); at >= 0 && at < close; at = source.indexOf('\n', at + 1)) crossesBlock = crossesBlock || blockStarts.has(at + 1);
@@ -3900,10 +4100,8 @@ function markdownLinks(text) {
     if (targetEnd <= close + 2) { index++; continue; }
     let end = targetEnd + 1;
     let attrs = '';
-    if (source[end] === '{') {
-      const shut = source.slice(end + 1, Math.min(source.length, end + 1002)).indexOf('}');
-      if (shut >= 0) { attrs = raw.slice(end + 1, end + 1 + shut); end = end + 2 + shut; }
-    }
+    const shut = markdownBracesEnd(source, end, blockStarts);
+    if (shut >= 0) { attrs = raw.slice(end + 1, shut); end = shut + 1; }
     const seen = view.slice(close + 2, targetEnd);
     const lead = seen.length - seen.trimStart().length;
     const rawTarget = seen.trim();
@@ -4398,6 +4596,9 @@ function closeEmojiPanel() { el.emojiPanel.hidden = true; el.body.focus(); }
 function insertEmoji() { openEmojiPanel(); }
 
 async function editorMediaAction(kind) {
+  // An image whose Markdown holds the cursor is edited, as a click on it in the preview does (V102-08).
+  const under = kind === 'image' ? imageUnderCursor() : null;
+  if (under) { await editImageBySrc(under.src, under.occurrence, true); return; }
   // The picker first loads the media list; by then the editor may show another entry (N8-5).
   const entry = state.editorEntry;
   const result = await mediaPickerDialog(kind);
@@ -4409,7 +4610,7 @@ async function editorMediaAction(kind) {
     return;
   }
   if (kind === 'download') {
-    insertText(`[${result.label || result.name || 'Download'}](${result.url})`);
+    insertText(`[${markdownPlainText(result.label || result.name || 'Download')}](${result.url})`);
     focusBodyAfterDialog();
     return;
   }
@@ -4451,16 +4652,17 @@ async function mediaPickerDialog(kind, forField = false) {
     const details = el.modalFields.querySelector('#pickerDetails');
     const options = el.modalFields.querySelector('#pickerOptions');
     const filtered = () => allItems.filter(item => {
-      const hay = `${item.name || ''} ${item.url || ''} ${(item.used_by || []).join(' ')}`.toLowerCase();
-      return !term || hay.includes(term.toLowerCase());
+      return !term || mediaSearchText(item).includes(term.toLowerCase());
     });
-    const selectedItem = () => allItems.find(item => item.url === selected) || filtered()[0] || allItems[0];
+    // Only what the list shows can be chosen: with no results there is no choice,
+    // and the file chosen before was inserted unseen (WS-08).
+    const selectedItem = () => { const items = filtered(); return items.find(item => item.url === selected) || items[0] || null; };
     const render = () => {
       const items = filtered();
       if (!items.some(item => item.url === selected) && items[0]) selected = items[0].url;
       grid.innerHTML = items.length ? items.map(item => {
         const active = item.url === selected ? ' active' : '';
-        const preview = item.kind === 'image' ? `<img src="${escapeHtml(item.url)}" alt="">` : '<span class="media-file-icon">File</span>';
+        const preview = item.kind === 'image' ? `<img src="${escapeHtml(mediaHref(item))}" alt="">` : '<span class="media-file-icon">File</span>';
         return `<button type="button" class="media-picker-card${active}" data-url="${escapeHtml(item.url)}">
           <span class="media-card-preview">${preview}</span>
           <strong>${escapeHtml(item.name)}</strong>
@@ -4469,10 +4671,11 @@ async function mediaPickerDialog(kind, forField = false) {
       }).join('') : '<p class="hint">No results.</p>';
       Array.from(grid.querySelectorAll('[data-url]')).forEach(btn => btn.addEventListener('click', () => { selected = btn.dataset.url; render(); }));
       const item = selectedItem();
-      if (!item) { details.innerHTML = '<p class="hint">No file selected.</p>'; return; }
-      const preview = item.kind === 'image' ? `<img class="detail-preview-img" src="${escapeHtml(item.url)}" alt="">` : '<div class="detail-file-icon">Download file</div>';
+      el.modalOk.disabled = !item;
+      if (!item) { details.innerHTML = '<p class="hint">No file selected.</p>'; options.innerHTML = ''; return; }
+      const preview = item.kind === 'image' ? `<img class="detail-preview-img" src="${escapeHtml(mediaHref(item))}" alt="">` : '<div class="detail-file-icon">Download file</div>';
       const uses = item.used ? `<ul>${(item.used_by || []).map(mediaUseHtml).join('')}</ul>` : '<p class="ok-text">Currently unused.</p>';
-      details.innerHTML = `<div class="detail-preview">${preview}</div>${userHtml(item.name, 'h3')}<code data-i18n-skip>${escapeHtml(item.url)}</code><dl><dt>Type</dt><dd>${item.kind === 'image' ? 'Image' : 'File'}</dd><dt>Size</dt><dd data-i18n-skip>${escapeHtml(item.display_size || '')}</dd></dl><h4>Usage</h4>${uses}`;
+      details.innerHTML = `<div class="detail-preview">${preview}</div>${userHtml(item.name, 'h3')}<code data-i18n-skip>${escapeHtml(mediaHref(item))}</code><dl><dt>Type</dt><dd>${item.kind === 'image' ? 'Image' : 'File'}</dd><dt>Size</dt><dd data-i18n-skip>${escapeHtml(item.display_size || '')}</dd></dl><h4>Usage</h4>${uses}`;
       if (forField) {
         // A field takes the address alone: alt text, size and alignment belong to an image in the text (FT-9).
         options.innerHTML = '';
@@ -4491,6 +4694,7 @@ async function mediaPickerDialog(kind, forField = false) {
       el.modal.classList.remove('media-picker-open');
       el.modal.hidden = true;
       el.modalOk.onclick = null;
+      el.modalOk.disabled = false;
       el.modalCancel.onclick = null;
       document.removeEventListener('keydown', onKey);
       if (previousFocus && typeof previousFocus.focus === 'function') setTimeout(() => previousFocus.focus(), 0);
@@ -4500,11 +4704,11 @@ async function mediaPickerDialog(kind, forField = false) {
       const item = selectedItem();
       if (!item) return null;
       if (kind === 'download') {
-        return {action:'select', url:item.url, name:item.name, label: el.modalFields.querySelector('#pickerLabel')?.value || item.name};
+        return {action:'select', url:mediaHref(item), name:item.name, label: el.modalFields.querySelector('#pickerLabel')?.value || item.name};
       }
       return {
         action:'select',
-        url:item.url,
+        url:mediaHref(item),
         name:item.name,
         alt: el.modalFields.querySelector('#pickerAlt')?.value || '',
         caption: el.modalFields.querySelector('#pickerCaption')?.value || '',
@@ -4515,7 +4719,7 @@ async function mediaPickerDialog(kind, forField = false) {
     };
     const onKey = ev => {
       if (ev.key === 'Escape') { ev.preventDefault(); close(null); return; }
-      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); close(collect()); return; }
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); const value = collect(); if (value) close(value); return; }
       if (ev.key === 'Tab') {
         const focusable = Array.from(el.modal.querySelectorAll('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'))
           .filter(node => !node.hidden && node.getClientRects().length > 0);
@@ -4529,7 +4733,7 @@ async function mediaPickerDialog(kind, forField = false) {
     search.addEventListener('input', ev => { term = ev.target.value; render(); });
     el.modalFields.querySelector('#pickerUpload').addEventListener('click', () => close({action:'upload'}));
     el.modalCancel.onclick = () => close(null);
-    el.modalOk.onclick = () => close(collect());
+    el.modalOk.onclick = () => { const value = collect(); if (value) close(value); };
     document.addEventListener('keydown', onKey);
     el.modal.hidden = false;
     render();
@@ -4562,13 +4766,13 @@ async function uploadSelectedFile(input, kind) {
       ], okText:'Insert image'});
       if (!data) return;
       const titlePart = markdownTitlePart(data.caption);
-      insertText(`![${(data.alt || '').trim()}](${url}${titlePart})${attrsFromData(data)}`);
+      insertText(`![${markdownPlainText((data.alt || '').trim())}](${url}${titlePart})${attrsFromData(data)}`);
       await refreshMedia();
       await previewCurrent(false);
     } else {
       const data = await modalDialog({title:'Insert file', fields:[{name:'label', label:'Linktext', value:file.name}], okText:'Insert file'});
       if (!data) return;
-      insertText(`[${data.label || file.name}](${url})`);
+      insertText(`[${markdownPlainText(data.label || file.name)}](${url})`);
     }
     toast(trf('{name} inserted.', {name: file.name}));
   } catch (err) { toast(err.message, true); } finally { input.value = ''; }
@@ -4724,8 +4928,10 @@ async function bulkMergeTags() {
   ], okText:'Merge'});
   if (!data || !String(data.name || '').trim()) return;
   try {
+    let movedLinks = null;
     await runTaxonomyAction(async () => {
       const result = await api('/api/merge-tags', {method:'POST', body:JSON.stringify({source_slugs:slugs, source_names: Object.fromEntries(selected.map(tag => [tag.slug, tag.name])), target_name:String(data.name).trim()})});
+      movedLinks = result.moved_links;
       state.posts = result.posts || state.posts;
       state.tags = result.tags || state.tags;
       state.categories = result.categories || state.categories;
@@ -4736,6 +4942,7 @@ async function bulkMergeTags() {
     renderTags(); renderPosts(); renderTrash();
     invalidateDerivedChecks(false);
     toast('Tags merged.');
+    offerMovedLinks(movedLinks).catch(() => {});
   } catch (err) { toast(err.message, true); }
 }
 async function bulkMergeCategories() {
@@ -4748,8 +4955,10 @@ async function bulkMergeCategories() {
   ], okText:'Merge'});
   if (!data || !String(data.name || '').trim()) return;
   try {
+    let movedLinks = null;
     await runTaxonomyAction(async () => {
       const result = await api('/api/merge-categories', {method:'POST', body:JSON.stringify({names, target_name:String(data.name).trim()})});
+      movedLinks = result.moved_links;
       state.posts = result.posts || state.posts;
       state.categories = result.categories || state.categories;
       state.trash = result.trash || state.trash;
@@ -4759,6 +4968,7 @@ async function bulkMergeCategories() {
     renderTags(); renderPosts(); renderTrash();
     invalidateDerivedChecks(false);
     toast('Categories merged.');
+    offerMovedLinks(movedLinks).catch(() => {});
   } catch (err) { toast(err.message, true); }
 }
 function restorableTrashKeys(keys) { return keys.filter(key => (state.trash || []).some(item => trashKey(item) === key && item.restorable !== false)); }
@@ -4769,6 +4979,9 @@ async function bulkRestoreTrash() {
   if (!(await confirmDialog((keys.length === 1 ? trf('Restore 1 entry?') : trf('Restore {n} entries?', {n: keys.length})), kept ? trf('The selected entries are restored from the trash. {n} of them cannot be restored and stay in the trash.', {n: kept}) : 'The selected entries are restored from the trash.', 'Restore'))) return;
   const failures = [];
   const notAssigned = [];
+  const renamed = [];
+  // Files the restored posts and pages show that are not there, said once at the end (W109-05).
+  const namedMedia = [];
   let completed = 0;
   const progressToken = startOperationProgress({title:'Restoring trash items', message:'Restoring the selected items one by one …', mode:'determinate', current:0, total:keys.length});
   for (const key of keys) {
@@ -4776,6 +4989,8 @@ async function bulkRestoreTrash() {
     try {
       const restored = await api('/api/restore-trash', {method:'POST', body: JSON.stringify({kind: item.kind, trash_file: item.trash_file})});
       notAssigned.push(...(restored.item?.not_assigned || []));
+      if (restored.item?.renamed_from) renamed.push(restored.item.title);
+      namedMedia.push(...restoredEntryMedia(restored.item));
       completed += 1;
       updateOperationProgress(progressToken, {current:completed, total:keys.length});
     } catch (err) {
@@ -4795,13 +5010,17 @@ async function bulkRestoreTrash() {
   setSelectedTrashKeys(failures.map(item => item.key).filter(Boolean));
   invalidateDerivedChecks(false);
   renderTrash(); renderPosts(); renderPages(); renderTags(); renderMenuEditor(true); renderWidgetEditor(true); renderMedia(); renderStructurePreview();
+  const files = mediaStillAwayText(namedMedia, completed > 1);
+  const withFiles = text => files ? `${text} ${files}` : text;
   if (failures.length) {
     const detail = failures[0]?.message ? ` ${failures[0].message}` : '';
-    toast(trf('{done} of {total} entries restored; {failed} failed.{detail}', {done: completed, total: keys.length, failed: failures.length, detail}), true);
+    toast(withFiles(trf('{done} of {total} entries restored; {failed} failed.{detail}', {done: completed, total: keys.length, failed: failures.length, detail})), true);
   } else if (notAssigned.length) {
-    toast(notAssignedText(completed === 1 ? trf('1 entry restored.') : trf('{n} entries restored.', {n: completed}), notAssigned), true);
+    toast(withFiles(notAssignedText(completed === 1 ? trf('1 entry restored.') : trf('{n} entries restored.', {n: completed}), notAssigned)), true);
+  } else if (renamed.length) {
+    toast(withFiles(trf('{n} entries restored; under a new name: {names}', {n: completed, names: renamed.join(', ')})), true);
   } else {
-    toast(completed === 1 ? trf('1 entry restored.') : trf('{n} entries restored.', {n: completed}));
+    toast(withFiles(completed === 1 ? trf('1 entry restored.') : trf('{n} entries restored.', {n: completed})), Boolean(files));
   }
 }
 async function bulkPurgeTrash() {
@@ -4844,12 +5063,22 @@ async function bulkPurgeTrash() {
 function taxonomyNameKey(value) {
   return String(value || '').normalize('NFKC').trim().toLocaleLowerCase();
 }
+// The key of a category as the server gives it (taxonomy_name_key: NFKC and casefold), sent with each post. Made here
+// with toLocaleLowerCase, "Fußball" was "fußball" and the server's "fussball", so its settings were not found and saved
+// back as defaults, and "Straße" and "STRASSE" were two categories here and one on the website (W114-01). A browser
+// cannot make the server's key itself (casefold differs for hundreds of characters); a name no post carries yet keeps
+// the rule of this page.
+function categoryKey(name) {
+  const wanted = String(name || '').trim();
+  const post = (state.posts || []).find(item => item.category_key && String(item.category || '').trim() === wanted);
+  return post ? post.category_key : taxonomyNameKey(wanted);
+}
 function getCategories() {
   const map = new Map();
   for (const post of state.posts || []) {
     const name = String(post.category || '').trim();
     if (!name) continue;
-    const key = taxonomyNameKey(name);
+    const key = post.category_key || taxonomyNameKey(name);
     const entry = map.get(key) || {name, slug:slugFromTitle(name), key:name, count:0};
     entry.count += 1;
     map.set(key, entry);
@@ -4868,7 +5097,7 @@ function renderTags() {
   const term = state.taxonomySearch || '';
   const rows = view === 'categories' ? getCategories() : (state.tags || []);
   const filtered = sortItems(rows.filter(row => {
-    const hay = `${row.name || ''} ${row.slug || ''} ${row.description || ''}`.toLowerCase();
+    const hay = `${row.name || ''} ${row.slug || ''} ${row.description || (view === 'tags' ? '' : categoryDescription(row.name))}`.toLowerCase();
     return !term || hay.includes(term.toLowerCase());
   }), state.taxonomySort);
   const rowIdentity = row => String(view === 'tags' ? (row.slug || '') : (row.name || ''));
@@ -4989,8 +5218,10 @@ async function editTagDialog(slug) {
   ], okText:'Save'});
   if (!data) return;
   try {
+    let movedLinks = null;
     await runTaxonomyAction(async () => {
       const res = await api('/api/save-tag', {method:'POST', body: JSON.stringify({original_slug: slug, original_name: tag.name, name:data.name, slug:data.slug, description:data.description})});  // the tag the dialog showed (AP-134)
+      movedLinks = res.moved_links;
       state.tags = res.tags || [];
       state.categories = res.categories || state.categories;
       state.posts = res.posts || state.posts;
@@ -4999,6 +5230,7 @@ async function editTagDialog(slug) {
     renderTags(); renderPosts();
     invalidateDerivedChecks(false);
     toast('Tag saved.');
+    offerMovedLinks(movedLinks).catch(() => {});
   } catch (err) { toast(err.message, true); }
 }
 async function deleteTagBySlug(slug) {
@@ -5012,19 +5244,19 @@ async function deleteTagBySlug(slug) {
 // The order chosen for the posts of a category and its description, as site.json keeps them.
 function categorySortMode(name) {
   const table = (state.site && state.site.category_sort) || {};
-  return table[taxonomyNameKey(name)] || 'newest';
+  return table[categoryKey(name)] || 'newest';
 }
 function categoryDescription(name) {
   const table = (state.site && state.site.category_descriptions) || {};
-  return table[taxonomyNameKey(name)] || '';
+  return table[categoryKey(name)] || '';
 }
 // Chosen per category: kept off the start page or out of the feed (JP-7).
 function categoryHidden(name, place) {
   const table = (state.site && state.site[`category_hide_${place}`]) || {};
-  return table[taxonomyNameKey(name)] === 'yes';
+  return table[categoryKey(name)] === 'yes';
 }
 async function editCategoryDialog(name) {
-  const cat = getCategories().find(c => taxonomyNameKey(c.name) === taxonomyNameKey(name));
+  const cat = getCategories().find(c => categoryKey(c.name) === categoryKey(name));
   if (!cat) return;
   const data = await modalDialog({title:'Edit category', text:'A new name is changed in all affected posts. An existing category is not silently merged.', fields:[
     {name:'name', label:'Name', value:cat.name},
@@ -5035,8 +5267,10 @@ async function editCategoryDialog(name) {
   ], okText:'Save'});
   if (!data || !data.name.trim()) return;
   try {
+    let movedLinks = null;
     await runTaxonomyAction(async () => {
       const result = await api('/api/rename-category', {method:'POST', body:JSON.stringify({old_name:cat.name, new_name:data.name.trim(), sort:data.sort, description:data.description, hide_home:data.show_home ? 'no' : 'yes', hide_feed:data.show_feed ? 'no' : 'yes'})});
+      movedLinks = result.moved_links;
       state.posts = result.posts || state.posts;
       state.categories = result.categories || state.categories;
       // Only the order is taken over: other settings may hold unsaved changes.
@@ -5046,10 +5280,11 @@ async function editCategoryDialog(name) {
     renderTags(); renderPosts();
     invalidateDerivedChecks(false);
     toast('Category saved.');
+    offerMovedLinks(movedLinks).catch(() => {});
   } catch (err) { toast(err.message, true); }
 }
 async function removeCategory(name) {
-  const cat = getCategories().find(c => taxonomyNameKey(c.name) === taxonomyNameKey(name));
+  const cat = getCategories().find(c => categoryKey(c.name) === categoryKey(name));
   if (!cat) return;
   try {
     if (!(await deleteTaxonomyKeys(false, [cat.name], 'Delete category?'))) return;
@@ -5209,7 +5444,7 @@ function reportDetailLists(report) {
   const controls = hasLists ? `<div class="import-detail-tools report-detail-tools"><label>Search report <input data-report-detail-search value="${escapeHtml(state.reportDetailSearch || '')}" placeholder="Slug, file, image name, type, usage, cleanup …"></label>${copyExpectedButton}${copyUnusedButton}${copyCleanupButton}${copyCleanupThumbButton}${copyCleanupIntermediateButton}${copyCleanupExportTextButton}${copyCleanupExportJsonButton}</div>` : '';
   const list = (rows, title, render, searchValues) => {
     const filtered = rows.filter(row => matches(searchValues ? searchValues(row) : Object.values(row || {})));
-    return rows.length ? `<details class="import-ignored" ${filtered.length && q ? 'open' : ''}><summary>${escapeHtml(title)} (${filtered.length}/${rows.length})</summary>${filtered.length ? `<ul>${filtered.slice(0, 200).map(render).join('')}</ul>` : '<p class="hint">No results for this search.</p>'}${filtered.length > 200 ? '<p class="hint">The first 200 results are shown. The complete data is available in the raw data.</p>' : ''}</details>` : '';
+    return rows.length ? `<details class="import-ignored" ${filtered.length && q ? 'open' : ''}><summary>${escapeHtml(tr(title))} (${filtered.length}/${rows.length})</summary>${filtered.length ? `<ul>${filtered.slice(0, 200).map(render).join('')}</ul>` : '<p class="hint">No results for this search.</p>'}${filtered.length > 200 ? '<p class="hint">The first 200 results are shown. The complete data is available in the raw data.</p>' : ''}</details>` : '';
   };
   const mediaGroupList = (groups, title = 'Unused media by WordPress size') => {
     const rendered = groups.map(group => {
@@ -5217,27 +5452,27 @@ function reportDetailLists(report) {
       const filtered = items.filter(row => matches([group.label, group.key, group.hint, row.name, row.file, row.url, row.target_url, row.display_size, row.variant_label, row.variant_group, row.variant_hint, row.cleanup_recommendation, row.cleanup_hint]));
       if (q && !filtered.length && !matches([group.label, group.key, group.hint])) return '';
       const rows = q && filtered.length ? filtered : items;
-      const listItems = rows.slice(0, 80).map(row => `<li><strong>${escapeHtml(row.name || row.file || '')}</strong><br><code>${escapeHtml(row.url || row.target_url || '')}</code><br><small>${escapeHtml([row.display_size, row.variant_label || group.label].filter(Boolean).join(' · '))}</small></li>`).join('');
+      const listItems = rows.slice(0, 80).map(row => `<li><strong data-i18n-skip>${escapeHtml(row.name || row.file || '')}</strong><br><code data-i18n-skip>${escapeHtml(row.url || row.target_url || '')}</code><br><small>${escapeHtml([row.display_size, row.variant_label || group.label].filter(Boolean).join(' · '))}</small></li>`).join('');
       const count = Number(group.count || items.length || 0);
       const shown = q ? filtered.length : items.length;
-      return `<details class="import-ignored" ${q ? 'open' : ''}><summary>${escapeHtml(group.label || group.key || 'Mediengruppe')} (${shown}/${count})</summary>${group.hint ? `<p class="hint">${escapeHtml(group.hint)}</p>` : ''}${listItems ? `<ul>${listItems}</ul>` : '<p class="hint">No results for this search.</p>'}${rows.length > 80 || group.limited ? '<p class="hint">Only the first results are shown. The complete data is available in the raw data and in the copy list.</p>' : ''}</details>`;
+      return `<details class="import-ignored" ${q ? 'open' : ''}><summary>${escapeHtml(tr(group.label || group.key || 'Mediengruppe'))} (${shown}/${count})</summary>${group.hint ? `<p class="hint">${escapeHtml(group.hint)}</p>` : ''}${listItems ? `<ul>${listItems}</ul>` : '<p class="hint">No results for this search.</p>'}${rows.length > 80 || group.limited ? '<p class="hint">Only the first results are shown. The complete data is available in the raw data and in the copy list.</p>' : ''}</details>`;
     }).filter(Boolean).join('');
-    return groups.length ? `<details class="import-ignored" ${q ? 'open' : ''}><summary>${escapeHtml(title)} (${groups.length})</summary>${rendered || '<p class="hint">No results for this search.</p>'}</details>` : '';
+    return groups.length ? `<details class="import-ignored" ${q ? 'open' : ''}><summary>${escapeHtml(tr(title))} (${groups.length})</summary>${rendered || '<p class="hint">No results for this search.</p>'}</details>` : '';
   };
   return controls + [
-    list(skipped, 'Skipped conflicts', row => `<li><strong>${escapeHtml(row.title || row.slug || '')}</strong><br><code>${escapeHtml(row.slug || '')}</code> · ${escapeHtml(tr(row.item_label || row.item_kind || 'Content'))}<br><small>${escapeHtml(row.reason || '')}</small></li>`, row => [row.title, row.slug, row.file, row.item_label, row.reason]),
-    list(renamed, 'Renamed slugs', row => `<li><strong>${escapeHtml(row.title || row.old_slug || '')}</strong><br><code>${escapeHtml(row.old_slug || '')}</code> → <code>${escapeHtml(row.new_slug || '')}</code> · ${escapeHtml(tr(row.method === 'manual' ? 'manuell' : 'automatisch'))}</li>`, row => [row.title, row.old_slug, row.new_slug, row.file, row.method]),
-    list(unsupported, 'Types not imported', row => `<li><code>${escapeHtml(row.type || '')}</code> · ${Number(row.count || 0)}</li>`, row => [row.type, row.count]),
-    list(missingRefs, 'Missing WordPress image files from the WXR', row => `<li><strong>${escapeHtml(row.title || row.slug || '')}</strong><br><code>${escapeHtml(row.expected_zip_path || row.upload_key || row.basename || '')}</code><br><small>${escapeHtml(row.ref || '')}</small></li>`, row => [row.title, row.slug, row.basename, row.upload_key, row.expected_zip_path, row.ref, row.file]),
-    list(unmatchedMarkers, 'Image notes not replaced', row => `<li><strong>${escapeHtml(row.file || '')}</strong><br><code>${escapeHtml(row.expected_zip_path || row.label || '')}</code><br><small>${escapeHtml((row.candidates || []).join(', ') || row.hint || '')}</small></li>`, row => [row.file, row.label, row.expected_zip_path, ...(row.candidates || []), row.hint]),
-    list(remainingMarkers, 'Image notes still present in the project', row => `<li><strong>${escapeHtml(row.file || '')}</strong><br><code>${escapeHtml(row.expected_zip_path || row.label || '')}</code><br><small>${escapeHtml((row.candidates || []).join(', ') || row.hint || '')}</small></li>`, row => [row.file, row.label, row.expected_zip_path, ...(row.candidates || []), row.hint]),
-    list(usedMedia, 'Media report: used', row => `<li><strong>${escapeHtml(row.name || row.file || '')}</strong><br><code>${escapeHtml(row.url || row.target_url || '')}</code><br><small>${escapeHtml((row.used_by || []).join(', ') || 'verwendet')}</small></li>`, row => [row.name, row.file, row.url, row.target_url, ...(row.used_by || []), row.kind]),
+    list(skipped, 'Skipped conflicts', row => `<li><strong data-i18n-skip>${escapeHtml(row.title || row.slug || '')}</strong><br><code data-i18n-skip>${escapeHtml(row.slug || '')}</code> · ${escapeHtml(tr(row.item_label || row.item_kind || 'Content'))}<br><small>${escapeHtml(row.reason || '')}</small></li>`, row => [row.title, row.slug, row.file, row.item_label, row.reason]),
+    list(renamed, 'Renamed slugs', row => `<li><strong data-i18n-skip>${escapeHtml(row.title || row.old_slug || '')}</strong><br><code data-i18n-skip>${escapeHtml(row.old_slug || '')}</code> → <code data-i18n-skip>${escapeHtml(row.new_slug || '')}</code> · ${escapeHtml(tr(row.method === 'manual' ? 'manuell' : 'automatisch'))}</li>`, row => [row.title, row.old_slug, row.new_slug, row.file, row.method]),
+    list(unsupported, 'Types not imported', row => `<li><code data-i18n-skip>${escapeHtml(row.type || '')}</code> · ${Number(row.count || 0)}</li>`, row => [row.type, row.count]),
+    list(missingRefs, 'Missing WordPress image files from the WXR', row => `<li><strong data-i18n-skip>${escapeHtml(row.title || row.slug || '')}</strong><br><code data-i18n-skip>${escapeHtml(row.expected_zip_path || row.upload_key || row.basename || '')}</code><br><small data-i18n-skip>${escapeHtml(row.ref || '')}</small></li>`, row => [row.title, row.slug, row.basename, row.upload_key, row.expected_zip_path, row.ref, row.file]),
+    list(unmatchedMarkers, 'Image notes not replaced', row => `<li><strong data-i18n-skip>${escapeHtml(row.file || '')}</strong><br><code data-i18n-skip>${escapeHtml(row.expected_zip_path || row.label || '')}</code><br><small>${escapeHtml((row.candidates || []).join(', ') || row.hint || '')}</small></li>`, row => [row.file, row.label, row.expected_zip_path, ...(row.candidates || []), row.hint]),
+    list(remainingMarkers, 'Image notes still present in the project', row => `<li><strong data-i18n-skip>${escapeHtml(row.file || '')}</strong><br><code data-i18n-skip>${escapeHtml(row.expected_zip_path || row.label || '')}</code><br><small>${escapeHtml((row.candidates || []).join(', ') || row.hint || '')}</small></li>`, row => [row.file, row.label, row.expected_zip_path, ...(row.candidates || []), row.hint]),
+    list(usedMedia, 'Media report: used', row => `<li><strong data-i18n-skip>${escapeHtml(row.name || row.file || '')}</strong><br><code data-i18n-skip>${escapeHtml(row.url || row.target_url || '')}</code><br>${(row.used_by || []).length ? `<small data-i18n-skip>${escapeHtml(row.used_by.join(', '))}</small>` : `<small>${escapeHtml('verwendet')}</small>`}</li>`, row => [row.name, row.file, row.url, row.target_url, ...(row.used_by || []), row.kind]),
     mediaGroupList(unusedMediaGroups, 'Unused media by WordPress size'),
     cleanupPreview.message ? `<details class="import-ignored" open><summary>Cleanup preview</summary><p class="hint">${escapeHtml(cleanupPreview.message)}</p>${cleanupPreview.warning ? `<p class="hint"><strong>${escapeHtml(tr('Warum Originale nicht vorgeschlagen werden:'))}</strong> ${escapeHtml(cleanupPreview.warning)}</p>` : ''}<p><strong>${Number(cleanupPreview.candidate_count || cleanupCandidates.length || 0)}</strong> Kandidaten · <strong>${Number((cleanupPreview.candidate_counts_by_group || {}).thumbnail || cleanupThumbnailRows.length || 0)}</strong> Thumbnails · <strong>${Number((cleanupPreview.candidate_counts_by_group || {}).intermediate || cleanupIntermediateRows.length || 0)}</strong> Zwischengrößen · <strong>${Number(cleanupPreview.review_count || cleanupReview.length || 0)}</strong> manuell zu prüfen · keine automatische Löschung.</p>${cleanupExportText || cleanupExportJsonText ? `<p class="hint"><strong>${escapeHtml(tr('Exportierbare Vorbereitung:'))}</strong> Textbericht und JSON sind reine Prüflisten mit Warnhinweisen. Sie enthalten keine Löschaktion.</p>` : ''}</details>` : '',
     mediaGroupList(cleanupCandidateGroups, 'Cleanup preview: candidates'),
     mediaGroupList(cleanupReviewGroups, 'Cleanup preview: manual review'),
-    list(unusedMedia, 'Media report: unused — full list', row => `<li><strong>${escapeHtml(row.name || row.file || '')}</strong><br><code>${escapeHtml(row.url || row.target_url || '')}</code><br><small>${escapeHtml([row.display_size, row.variant_label || row.kind || 'unbenutzt'].filter(Boolean).join(' · '))}</small></li>`, row => [row.name, row.file, row.url, row.target_url, row.display_size, row.kind, row.variant_group, row.variant_label, row.variant_hint, 'unbenutzt']),
-    list(expectedPaths.map(path => ({path})), 'Copyable list of detected media paths', row => `<li><code>${escapeHtml(row.path || '')}</code></li>`, row => [row.path]),
+    list(unusedMedia, 'Media report: unused — full list', row => `<li><strong data-i18n-skip>${escapeHtml(row.name || row.file || '')}</strong><br><code data-i18n-skip>${escapeHtml(row.url || row.target_url || '')}</code><br><small>${escapeHtml([row.display_size, row.variant_label || row.kind || 'unbenutzt'].filter(Boolean).join(' · '))}</small></li>`, row => [row.name, row.file, row.url, row.target_url, row.display_size, row.kind, row.variant_group, row.variant_label, row.variant_hint, 'unbenutzt']),
+    list(expectedPaths.map(path => ({path})), 'Copyable list of detected media paths', row => `<li><code data-i18n-skip>${escapeHtml(row.path || '')}</code></li>`, row => [row.path]),
     warningRows.length ? `<details class="import-ignored"><summary>${escapeHtml(tr('WordPress-Sonderfälle'))} (${warningRows.length})</summary><ul>${warningRows.map(([key, value]) => `<li><code>${escapeHtml(key.replaceAll('_', ' '))}</code>: ${escapeHtml(typeof value === 'object' ? JSON.stringify(value) : String(value))}</li>`).join('')}</ul></details>` : '',
   ].join('');
 }
@@ -5344,12 +5579,15 @@ function renderProjectCheckBox() {
   </div>`;
 }
 async function runProjectCheck() {
+  // It builds the website, as "Build website" does: what is unsaved is saved first, and it checks what is built (W107-01).
+  try { await saveSettlingMovedLinks(); } catch (err) { return null; }
   return runOperationProgress({title:'Publish check is running', message:'Building and checking the website …', detail:'Werkstatt is checking required files, media, links and external resources.'}, async update => {
     const data = await api('/api/project-check', {method:'POST', body: JSON.stringify({})});
     update({message:'Preparing the check result …', detail:'Updating the report and metrics in the backup view.'});
     state.projectCheck = data.check || null;
     if (data.safety) state.safety = data.safety;
     renderSafety();
+    await followDueScheduledPosts();
     if (state.projectCheck?.ok && state.projectCheck?.status !== 'warnings') toast('Publish check complete: public/ is ready.');
     else if (state.projectCheck?.ok) toast('Publish check complete: public/ is ready, check the notes.');
     else toast('Publish check complete: please check the errors.', true);
@@ -5394,12 +5632,15 @@ function renderStabilityCheckBox() {
   </div>`;
 }
 async function runStabilityCheck() {
+  // Unsaved settings are saved first, as for the publish check (W107-01).
+  try { await saveSettlingMovedLinks(); } catch (err) { return null; }
   return runOperationProgress({title:'Creating stability report', message:'Checking the build, structure and local output …', detail:'Also evaluating runtime traces and reports.'}, async update => {
     const data = await api('/api/stability-check', {method:'POST', body: JSON.stringify({})});
     update({message:'Applying the stability report …', detail:'Updating metrics and notes.'});
     state.stabilityCheck = data.stability || null;
     if (data.safety) state.safety = data.safety;
     renderSafety();
+    await followDueScheduledPosts();
     if (state.stabilityCheck?.ok && state.stabilityCheck?.status !== 'warnings') toast('Stability report complete: no errors found.');
     else if (state.stabilityCheck?.ok) toast('Stability report complete: check the notes.');
     else toast('Stability report complete: check the errors.', true);
@@ -5437,12 +5678,15 @@ function renderFullRunBox() {
   </div>`;
 }
 async function runFullRunCheck() {
+  // Unsaved settings are saved first, as for the publish check (W107-01).
+  try { await saveSettlingMovedLinks(); } catch (err) { return null; }
   return runOperationProgress({title:'Running the full run', message:'Running the complete local check …', detail:'Build, publish check, stability, backup and project export are run in sequence.'}, async update => {
     const data = await api('/api/full-run-check', {method:'POST', body: JSON.stringify({})});
     update({message:'Preparing the result …', detail:'Adding reports, backup and export to the overview.'});
     state.fullRunCheck = data.full_run || null;
     if (data.safety) state.safety = data.safety;
     renderSafety();
+    await followDueScheduledPosts();
     if (state.fullRunCheck?.ok && state.fullRunCheck?.status !== 'warnings') toast('Full run finished: backup and export created.');
     else if (state.fullRunCheck?.ok) toast('Full run complete: check the notes.');
     else toast('Full run complete: check the errors.', true);
@@ -5522,7 +5766,7 @@ function renderImport() {
     </div>
     <div class="import-aftercare-note">
       <strong>WordPress and Ghost imports arrive as drafts. Markdown files and Werkstatt exports keep the status they bring along.</strong>
-      <p>Use the “Needs review” or “With missing media” filter in Posts/Pages. There you can select several entries and publish them, set them as drafts or move them to the trash in one batch.</p>
+      <p>Use the “Needs review” or “With missing imported media” filter in Posts/Pages. There you can select several entries and publish them, set them as drafts or move them to the trash in one batch.</p>
     </div>
     <div id="importPreviewBox" class="import-preview-box"></div>
   </section>`;
@@ -6261,7 +6505,9 @@ function renderImportPreviewDetails(preview) {
     if (filter === 'pages' && row.item_kind !== 'pages') return false;
     if (filter === 'conflicts' && !row.conflict) return false;
     if (filter === 'new' && row.conflict) return false;
-    return textMatches([row.title, row.slug, row.file, row.status, row.reason, row.item_label, row.wp_post_id]);
+    // The words the row shows, in the language of the interface, as well (W113-02).
+    const shown = [row.item_label && tr(row.item_label), tr(row.status ? displayStatusLabel(row.status) : 'without status'), importArrivesAsDraft(row) && tr('Entwurf'), row.conflict && tr('Conflict'), row.slug_adjusted && tr('Slug adjusted'), row.title_missing && tr('without WP title')];
+    return textMatches([row.title, row.slug, row.file, row.status, row.reason, row.item_label, row.wp_post_id, ...shown]);
   };
   const renderPaged = (key, list, renderItem) => {
     const total = list.length;
@@ -6276,7 +6522,7 @@ function renderImportPreviewDetails(preview) {
   const itemsRaw = Array.isArray(preview.items) ? preview.items : [];
   const items = itemsRaw.filter(itemMatches);
   const mediaRaw = Array.isArray(preview.media) ? preview.media : [];
-  const media = mediaRaw.filter(row => (filter === 'all' || filter === 'media') && textMatches([row.file, row.target_url, row.state, row.source_format]));
+  const media = mediaRaw.filter(row => (filter === 'all' || filter === 'media') && textMatches([row.file, row.target_url, row.state, row.source_format, tr(mediaStateLabel(row.state))]));
   const ignoredRaw = Array.isArray(preview.ignored_files) ? preview.ignored_files : [];
   const ignored = ignoredRaw.filter(name => (filter === 'all' || filter === 'ignored_files') && textMatches([name]));
   const ignoredTypesRaw = preview.ignored_types && typeof preview.ignored_types === 'object' ? Object.entries(preview.ignored_types).sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'de')) : [];
@@ -6303,12 +6549,12 @@ function renderImportPreviewDetails(preview) {
     <small>${trf('{items} content items · {media} media · {missing} missing media · {attachments} attachment media · {ignoredTypes} ignored types · {files} files visible', {items: items.length, media: media.length, missing: missingMedia.length, attachments: attachmentMedia.length, ignoredTypes: ignoredTypes.length, files: ignored.length})}</small>
     ${copyExpectedButton}
   </div>` : '';
-  const itemBlock = (itemsRaw.length && !['media','ignored_types','ignored_files','missing_media'].includes(filter)) ? `<details class="import-ignored" open><summary>${trf('Content list ({shown}/{total})', {shown: items.length, total: itemsRaw.length})}</summary>${tools}${renderPaged('items', items, row => `<li><strong>${escapeHtml(row.title || row.slug || row.file || '')}</strong> ${row.item_label ? `<small>· ${escapeHtml(tr(row.item_label))}</small>` : ''}<br><code>${escapeHtml(row.slug || '')}</code> · ${escapeHtml(tr(row.status ? displayStatusLabel(row.status) : 'without status'))}${importArrivesAsDraft(row) ? ` → ${escapeHtml(tr('Entwurf'))}` : ''}${row.conflict ? ` · <mark>Conflict</mark> ${escapeHtml(row.reason || '')}` : ''}${row.slug_adjusted ? ` · <mark>Slug adjusted</mark>` : ''}${row.title_missing ? ` · <mark>without WP title</mark>` : ''}<br><small>${escapeHtml(row.file || '')}</small></li>`)}</details>` : (tools ? `<div class="import-ignored">${tools}</div>` : '');
-  const mediaBlock = (mediaRaw.length && (filter === 'all' || filter === 'media')) ? `<details class="import-ignored" ${filter === 'media' ? 'open' : ''}><summary>${trf('Media list ({shown}/{total})', {shown: media.length, total: mediaRaw.length})}</summary>${renderPaged('media', media, row => `<li><code>${escapeHtml(row.file || '')}</code><br><small>${escapeHtml(mediaStateLabel(row.state))}${row.target_url ? ` → ${escapeHtml(row.target_url)}` : ''}</small></li>`)}</details>` : '';
-  const ignoredTypeBlock = (ignoredTypesRaw.length && (filter === 'all' || filter === 'ignored_types')) ? `<details class="import-ignored" ${filter === 'ignored_types' ? 'open' : ''}><summary>${trf('WordPress/Ghost types not imported ({shown}/{total})', {shown: ignoredTypes.reduce((sum, [, count]) => sum + Number(count || 0), 0), total: ignoredTypesRaw.reduce((sum, [, count]) => sum + Number(count || 0), 0)})}</summary>${renderPaged('ignoredTypes', ignoredTypes, ([name, count]) => `<li><code>${escapeHtml(name)}</code> · ${Number(count || 0)}</li>`)}</details>` : '';
-  const ignoredBlock = (ignoredRaw.length && (filter === 'all' || filter === 'ignored_files')) ? `<details class="import-ignored" ${filter === 'ignored_files' ? 'open' : ''}><summary>${trf('Ignored files ({shown}/{total})', {shown: ignored.length, total: ignoredRaw.length})}</summary>${renderPaged('ignored', ignored, name => `<li><code>${escapeHtml(name)}</code></li>`)}</details>` : '';
-  const missingBlock = (missingMediaRaw.length && (filter === 'all' || filter === 'missing_media')) ? `<details class="import-ignored" ${filter === 'missing_media' ? 'open' : ''}><summary>${trf('Missing WordPress media ({shown}/{total})', {shown: missingMedia.length, total: missingMediaRaw.length})}</summary>${renderPaged('missingMedia', missingMedia, row => `<li><strong>${escapeHtml(row.title || row.slug || '')}</strong><br><code>${escapeHtml(row.expected_zip_path || row.basename || row.upload_key || '')}</code><br><small>${escapeHtml(row.ref || '')}</small></li>`)}</details>` : '';
-  const attachmentBlock = (attachmentMediaRaw.length && (filter === 'all' || filter === 'missing_media')) ? `<details class="import-ignored" ${filter === 'missing_media' ? 'open' : ''}><summary>${trf('Attachment media files from WXR ({shown}/{total})', {shown: attachmentMedia.length, total: attachmentMediaRaw.length})}</summary>${renderPaged('missingMedia', attachmentMedia, row => `<li><strong>${escapeHtml(row.title || row.basename || '')}</strong><br><code>${escapeHtml(row.expected_zip_path || row.upload_key || '')}</code><br><small>${escapeHtml(row.source || '')}${row.wp_post_id ? ` · WP-ID ${escapeHtml(row.wp_post_id)}` : ''}</small></li>`)}</details>` : '';
+  const itemBlock = (itemsRaw.length && !['media','ignored_types','ignored_files','missing_media'].includes(filter)) ? `<details class="import-ignored" open><summary>${trf('Content list ({shown}/{total})', {shown: items.length, total: itemsRaw.length})}</summary>${tools}${renderPaged('items', items, row => `<li><strong data-i18n-skip>${escapeHtml(row.title || row.slug || row.file || '')}</strong> ${row.item_label ? `<small>· ${escapeHtml(tr(row.item_label))}</small>` : ''}<br><code data-i18n-skip>${escapeHtml(row.slug || '')}</code> · ${escapeHtml(tr(row.status ? displayStatusLabel(row.status) : 'without status'))}${importArrivesAsDraft(row) ? ` → ${escapeHtml(tr('Entwurf'))}` : ''}${row.conflict ? ` · <mark>Conflict</mark> ${escapeHtml(row.reason || '')}` : ''}${row.slug_adjusted ? ` · <mark>Slug adjusted</mark>` : ''}${row.title_missing ? ` · <mark>without WP title</mark>` : ''}<br><small data-i18n-skip>${escapeHtml(row.file || '')}</small></li>`)}</details>` : (tools ? `<div class="import-ignored">${tools}</div>` : '');
+  const mediaBlock = (mediaRaw.length && (filter === 'all' || filter === 'media')) ? `<details class="import-ignored" ${filter === 'media' ? 'open' : ''}><summary>${trf('Media list ({shown}/{total})', {shown: media.length, total: mediaRaw.length})}</summary>${renderPaged('media', media, row => `<li><code data-i18n-skip>${escapeHtml(row.file || '')}</code><br><small>${escapeHtml(tr(mediaStateLabel(row.state)))}${row.target_url ? ` → ${escapeHtml(row.target_url)}` : ''}</small></li>`)}</details>` : '';
+  const ignoredTypeBlock = (ignoredTypesRaw.length && (filter === 'all' || filter === 'ignored_types')) ? `<details class="import-ignored" ${filter === 'ignored_types' ? 'open' : ''}><summary>${trf('WordPress/Ghost types not imported ({shown}/{total})', {shown: ignoredTypes.reduce((sum, [, count]) => sum + Number(count || 0), 0), total: ignoredTypesRaw.reduce((sum, [, count]) => sum + Number(count || 0), 0)})}</summary>${renderPaged('ignoredTypes', ignoredTypes, ([name, count]) => `<li><code data-i18n-skip>${escapeHtml(name)}</code> · ${Number(count || 0)}</li>`)}</details>` : '';
+  const ignoredBlock = (ignoredRaw.length && (filter === 'all' || filter === 'ignored_files')) ? `<details class="import-ignored" ${filter === 'ignored_files' ? 'open' : ''}><summary>${trf('Ignored files ({shown}/{total})', {shown: ignored.length, total: ignoredRaw.length})}</summary>${renderPaged('ignored', ignored, name => `<li><code data-i18n-skip>${escapeHtml(name)}</code></li>`)}</details>` : '';
+  const missingBlock = (missingMediaRaw.length && (filter === 'all' || filter === 'missing_media')) ? `<details class="import-ignored" ${filter === 'missing_media' ? 'open' : ''}><summary>${trf('Missing WordPress media ({shown}/{total})', {shown: missingMedia.length, total: missingMediaRaw.length})}</summary>${renderPaged('missingMedia', missingMedia, row => `<li><strong data-i18n-skip>${escapeHtml(row.title || row.slug || '')}</strong><br><code data-i18n-skip>${escapeHtml(row.expected_zip_path || row.basename || row.upload_key || '')}</code><br><small data-i18n-skip>${escapeHtml(row.ref || '')}</small></li>`)}</details>` : '';
+  const attachmentBlock = (attachmentMediaRaw.length && (filter === 'all' || filter === 'missing_media')) ? `<details class="import-ignored" ${filter === 'missing_media' ? 'open' : ''}><summary>${trf('Attachment media files from WXR ({shown}/{total})', {shown: attachmentMedia.length, total: attachmentMediaRaw.length})}</summary>${renderPaged('missingMedia', attachmentMedia, row => `<li><strong data-i18n-skip>${escapeHtml(row.title || row.basename || '')}</strong><br><code data-i18n-skip>${escapeHtml(row.expected_zip_path || row.upload_key || '')}</code><br><small>${escapeHtml(row.source || '')}${row.wp_post_id ? ` · WP-ID ${escapeHtml(row.wp_post_id)}` : ''}</small></li>`)}</details>` : '';
   return itemBlock + mediaBlock + missingBlock + attachmentBlock + ignoredTypeBlock + ignoredBlock;
 }
 
@@ -6374,7 +6620,7 @@ function renderImportPreviewBox() {
         <span class="field-error" data-import-manual-error>${escapeHtml(err)}</span>
       </label>` : '';
     return `<li class="import-conflict-row">
-      <div><strong>${escapeHtml(row.title || row.slug)}</strong> ${row.item_label ? `<small>· ${escapeHtml(tr(row.item_label))}</small>` : ''}<br><code>${escapeHtml(row.slug || '')}</code> · ${escapeHtml(row.reason || 'Konflikt')}<br><small>${escapeHtml(row.file || '')}</small></div>
+      <div><strong data-i18n-skip>${escapeHtml(row.title || row.slug)}</strong> ${row.item_label ? `<small>· ${escapeHtml(tr(row.item_label))}</small>` : ''}<br><code data-i18n-skip>${escapeHtml(row.slug || '')}</code> · ${escapeHtml(row.reason || 'Konflikt')}<br><small data-i18n-skip>${escapeHtml(row.file || '')}</small></div>
       ${manual}
     </li>`;
   }).join('');
@@ -6469,6 +6715,12 @@ async function previewImportFile(file, kind, input) {
     if (input) input.value = '';
   }
 }
+// What the question before an import names: the label of the import way is the
+// text of its button ("Import Werkstatt project") and made no sentence (IM-02).
+const IMPORT_CONFIRM_OBJECTS = {project: 'a Werkstatt project', posts: 'posts from a Werkstatt export', pages: 'pages from a Werkstatt export', markdown_posts: 'Markdown files as posts', markdown_pages: 'Markdown files as pages', wordpress: 'a WordPress export', ghost: 'a Ghost export'};
+function importConfirmObject(preview) {
+  return IMPORT_CONFIRM_OBJECTS[preview?.requested_kind] || IMPORT_CONFIRM_OBJECTS[preview?.kind] || 'the selected content';
+}
 async function applyCurrentImport() {
   const preview = state.importPreview;
   if (!preview || !preview.token) return;
@@ -6490,7 +6742,7 @@ async function applyCurrentImport() {
   if (!settled) return;
   const ok = await confirmDialog(
     'Run import?',
-    trf('Werkstatt imports {kind}. A safety backup is created automatically beforehand. Existing content is not overwritten.', {kind: tr(preview.kind_label || 'Content')}),
+    trf('Werkstatt imports {kind}. A safety backup is created automatically beforehand. Existing content is not overwritten.', {kind: tr(importConfirmObject(preview))}),
     'Run import'
   );
   if (!ok) return;
@@ -6518,6 +6770,8 @@ async function applyCurrentImport() {
     rerenderImportArea();
     const c = data.result?.counts || {};
     toast(trf('Import complete: {imported} imported, {skipped} skipped, {renamed} renamed.', {imported: c.imported || 0, skipped: c.skipped || 0, renamed: c.renamed || 0}));
+    // An import that brought another structure along: the links in the texts may follow (A10).
+    offerMovedLinks(data.result?.moved_links).catch(() => {});
   } catch (err) {
     stopImportProgress(true);
     toast(err.message, !err.importCancelled);
@@ -6703,8 +6957,7 @@ function renderTrash() {
   const term = state.trashSearch || '';
   const type = state.trashType || 'all';
   let items = (state.trash || []).filter(item => {
-    const hay = `${item.kind_label || ''} ${item.kind || ''} ${item.title || ''} ${item.slug || ''} ${item.status || ''} ${trashDeletedAtLabel(item)} ${item.display_deleted_at || ''}`.toLowerCase();
-    return (type === 'all' || item.kind === type) && (!term || hay.includes(term.toLowerCase()));
+    return (type === 'all' || item.kind === type) && (!term || trashSearchText(item).includes(term.toLowerCase()));
   });
   items = sortItems(items, state.trashSort);
   const visibleKeys = items.map(trashKey).filter(Boolean);
@@ -6818,6 +7071,24 @@ async function refreshTrash() {
     renderTrash();
   } catch (err) { toast(err.message, true); }
 }
+// The files a restored post or page shows that are not there (W109-05), as the server named them.
+function restoredEntryMedia(item) { return [...(item?.media_in_trash || []), ...(item?.media_missing || [])]; }
+// Said from the state after the restore: a file taken back in the same step is not named, one in the trash
+// is told apart from one that is gone. Used by the single and the bulk restore alike.
+function mediaStillAwayText(urls, several = false) {
+  const named = [...new Set(urls || [])];
+  if (!named.length) return '';
+  const present = new Set((state.media || []).map(media => media.url));
+  const trashed = new Set((state.trash || []).filter(entry => entry.kind === 'media').map(entry => entry.url));
+  const away = named.filter(url => !present.has(url));
+  const fileNames = list => list.map(url => String(url).split('/').pop()).join(', ');
+  const inTrash = away.filter(url => trashed.has(url));
+  const missing = away.filter(url => !trashed.has(url));
+  return [
+    ...(inTrash.length ? [trf(several ? 'These files of the restored entries are still in the trash: {names}. You can restore them there.' : 'These files of the entry are still in the trash: {names}. You can restore them there.', {names: fileNames(inTrash)})] : []),
+    ...(missing.length ? [trf(several ? 'These files of the restored entries are missing: {names}.' : 'These files of the entry are missing: {names}.', {names: fileNames(missing)})] : []),
+  ].join(' ');
+}
 async function restoreTrashItem(kind, trashFile) {
   try {
     const data = await api('/api/restore-trash', {method:'POST', body: JSON.stringify({kind, trash_file: trashFile})});
@@ -6830,7 +7101,11 @@ async function restoreTrashItem(kind, trashFile) {
     invalidateDerivedChecks(false);
     renderTrash(); renderPosts(); renderPages(); renderTags(); renderMenuEditor(true); renderWidgetEditor(true); renderMedia(); renderStructurePreview();
     const unclear = data.item?.not_assigned || [];
-    toast(unclear.length ? notAssignedText('Entry restored.', unclear) : 'Entry restored.', Boolean(unclear.length));
+    // A file whose old name no file may have comes back under a cleaned one, and says so (WS-13).
+    const restored = data.item?.renamed_from ? trf('Restored as {name}: the old name cannot be used.', {name: data.item.title}) : 'Entry restored.';
+    const files = mediaStillAwayText(restoredEntryMedia(data.item));
+    const said = unclear.length ? notAssignedText(restored, unclear) : tr(restored);
+    toast(files ? `${said} ${files}` : said, Boolean(unclear.length || data.item?.renamed_from || files));
   } catch (err) { toast(err.message, true); }
 }
 // A tag or category from an earlier version may name a post by an address an
@@ -7532,7 +7807,7 @@ function filteredMedia() {
   const filter = el.mediaFilter?.value || 'all';
   const sort = el.mediaSort?.value || 'name';
   let items = [...(state.media || [])];
-  if (term) items = items.filter(item => `${item.name} ${item.url} ${(item.used_by || []).join(' ')}`.toLowerCase().includes(term));
+  if (term) items = items.filter(item => mediaSearchText(item).includes(term));
   if (filter === 'image') items = items.filter(item => item.kind === 'image');
   if (filter === 'download') items = items.filter(item => item.kind === 'download');
   if (filter === 'used') items = items.filter(item => item.used);
@@ -7575,7 +7850,7 @@ function renderMedia() {
     card.type = 'button';
     card.className = 'media-card' + (item.url === state.selectedMediaUrl ? ' active' : '');
     card.dataset.mediaUrl = item.url;
-    const preview = item.kind === 'image' ? `<img src="${escapeHtml(item.url)}" alt="">` : '<span class="media-file-icon">Download</span>';
+    const preview = item.kind === 'image' ? `<img src="${escapeHtml(mediaHref(item))}" alt="">` : '<span class="media-file-icon">Download</span>';
     card.innerHTML = `<div class="media-card-preview">${preview}</div><div class="media-card-info">${userHtml(item.name, 'strong')}<span>${userHtml(item.display_size || '')} · ${escapeHtml(tr(item.used ? 'verwendet' : 'unbenutzt'))}</span></div>`;
     card.title = 'Open media details'; card.addEventListener('click', () => { state.selectedMediaUrl = item.url; renderMedia(); openMediaInfoDialog(item, item.url); });
     el.mediaGrid.appendChild(card);
@@ -7588,7 +7863,7 @@ function openMediaInfoDialog(item, returnFocusUrl = '') {
   const modal = document.createElement('div');
   modal.className = 'modal media-info-open';
   const preview = item.kind === 'image'
-    ? `<img class="media-info-image" src="${escapeHtml(item.url)}" alt="">`
+    ? `<img class="media-info-image" src="${escapeHtml(mediaHref(item))}" alt="">`
     : '<div class="detail-file-icon">Download file</div>';
   const uses = item.used
     ? `<ul>${(item.used_by || []).map(mediaUseHtml).join('')}</ul>`
@@ -7602,7 +7877,7 @@ function openMediaInfoDialog(item, returnFocusUrl = '') {
       <div class="media-info-preview">${preview}</div>
       <div class="media-info-meta">
         ${userHtml(item.name, 'h3')}
-        <code data-i18n-skip>${escapeHtml(item.url)}</code>
+        <code data-i18n-skip>${escapeHtml(mediaHref(item))}</code>
         <dl>
           <dt>Type</dt><dd>${item.kind === 'image' ? 'Image' : 'Download'}</dd>
           <dt>Size</dt><dd data-i18n-skip>${escapeHtml(item.display_size || '')}</dd>
@@ -7640,8 +7915,8 @@ function openMediaInfoDialog(item, returnFocusUrl = '') {
   modal.addEventListener('click', ev => { if (ev.target === modal) close(); });
   modal.querySelectorAll('[data-action="close"]').forEach(btn => btn.addEventListener('click', close));
   modal.querySelector('[data-action="copy"]').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(item.url); toast('Path copied.'); }
-    catch { toast(item.url); }
+    try { await navigator.clipboard.writeText(mediaHref(item)); toast('Path copied.'); }
+    catch { toast(mediaHref(item)); }
   });
   const del = modal.querySelector('[data-action="delete"]');
   if (del) del.addEventListener('click', async () => { close(); await deleteMedia(item.url); });
@@ -7653,17 +7928,27 @@ function openMediaInfoDialog(item, returnFocusUrl = '') {
 function renderMediaDetail(item) {
   if (!el.mediaDetail) return;
   if (!item) { el.mediaDetail.innerHTML = emptyState('No selection', 'Select a media file to see details, usage and actions.'); return; }
-  const preview = item.kind === 'image' ? `<img class="detail-preview-img" src="${escapeHtml(item.url)}" alt="">` : '<div class="detail-file-icon">Download file</div>';
+  const preview = item.kind === 'image' ? `<img class="detail-preview-img" src="${escapeHtml(mediaHref(item))}" alt="">` : '<div class="detail-file-icon">Download file</div>';
   const uses = item.used ? `<ul>${(item.used_by || []).map(mediaUseHtml).join('')}</ul>` : '<p class="ok-text">This file is currently not used.</p>';
   const blocked = item.used ? '<p class="hint">Deleting is locked because this file is still in use.</p>' : '';
-  el.mediaDetail.innerHTML = `<div class="detail-preview">${preview}</div>${userHtml(item.name, 'h2')}<code data-i18n-skip>${escapeHtml(item.url)}</code><dl><dt>Type</dt><dd>${item.kind === 'image' ? 'Image' : 'Download'}</dd><dt>Size</dt><dd data-i18n-skip>${escapeHtml(item.display_size || '')}</dd></dl><h3>Usage</h3>${uses}${blocked}<p class="hint">${escapeHtml(trf('To insert it, open a post or page and use the “{label}” button there.', {label: tr(item.kind === 'image' ? 'Image' : 'File')}))}</p><div class="detail-actions"><button type="button" data-action="copy">Copy path</button><button type="button" data-action="delete" ${item.used ? 'disabled title="File is still in use"' : ''}>Trash</button></div>`;
-  el.mediaDetail.querySelector('[data-action="copy"]').addEventListener('click', async () => { try { await navigator.clipboard.writeText(item.url); toast('Path copied.'); } catch { toast(item.url); } });
+  el.mediaDetail.innerHTML = `<div class="detail-preview">${preview}</div>${userHtml(item.name, 'h2')}<code data-i18n-skip>${escapeHtml(mediaHref(item))}</code><dl><dt>Type</dt><dd>${item.kind === 'image' ? 'Image' : 'Download'}</dd><dt>Size</dt><dd data-i18n-skip>${escapeHtml(item.display_size || '')}</dd></dl><h3>Usage</h3>${uses}${blocked}<p class="hint">${escapeHtml(trf('To insert it, open a post or page and use the “{label}” button there.', {label: tr(item.kind === 'image' ? 'Image' : 'File')}))}${item.kind === 'image' ? ' ' + escapeHtml(trf('To edit it there, put the cursor in the image and click “{label}”.', {label: tr('Image')})) : ''}</p><div class="detail-actions"><button type="button" data-action="copy">Copy path</button><button type="button" data-action="delete" ${item.used ? 'disabled title="File is still in use"' : ''}>Trash</button></div>`;
+  el.mediaDetail.querySelector('[data-action="copy"]').addEventListener('click', async () => { try { await navigator.clipboard.writeText(mediaHref(item)); toast('Path copied.'); } catch { toast(mediaHref(item)); } });
   el.mediaDetail.querySelector('[data-action="delete"]').addEventListener('click', () => deleteMedia(item.url));
 }
 async function refreshMedia(showToast = true) {
   try { const data = await api('/api/media', {method:'POST', body:'{}'}); state.media = data.media || []; renderMedia(); if (showToast) toast('Media updated.'); } catch (err) { toast(err.message, true); }
 }
+// Whether a file is used is read from what is saved: an image chosen as logo and not yet saved counted as
+// unused and went into the trash. Unsaved settings are saved first, as the checks do (W109-04); a failed
+// save has said so already, and nothing is moved.
+async function saveBeforeMovingMedia() {
+  if (!state.settingsDirty && !state.contentDirty) return true;
+  try { await saveSettlingMovedLinks(); } catch (err) { return false; }
+  await refreshMedia(false);
+  return true;
+}
 async function deleteMedia(url) {
+  if (!(await saveBeforeMovingMedia())) return;
   const item = (state.media || []).find(m => m.url === url);
   if (item?.used) { toast('This file is still used and cannot be deleted.', true); return; }
   if (!(await confirmDialog('Move media item to trash?', trf('The file {name} is unused. Move it to trash?', {name: url}), 'Move to trash'))) return;
@@ -7678,23 +7963,26 @@ async function deleteMedia(url) {
   } catch (err) { toast(err.message, true); }
 }
 async function deleteUnusedMedia() {
+  if (!(await saveBeforeMovingMedia())) return;
   const unused = (state.media || []).filter(item => !item.used);
   if (!unused.length) { toast('No unused media available.'); return; }
   if (!(await confirmDialog('Move unused media to trash?', trf('{n} unused file(s) will be moved to trash. Please make sure beforehand that none of them are linked manually.', {n: unused.length}), 'Delete'))) return;
   try {
     await runOperationProgress({title:'Moving unused media', message:'Moving files to the trash one by one …', detail:unused[0]?.name || '', mode:'determinate', current:0, total:unused.length}, async update => {
       let deleted = 0;
-      for (const item of unused) {
-        update({current:deleted, total:unused.length, detail:item.name || item.url || ''});
-        await api('/api/delete-media', {method:'POST', body: JSON.stringify({url:item.url})});
-        deleted++;
-        update({current:deleted, total:unused.length});
+      const refused = [];
+      for (const [index, item] of unused.entries()) {
+        update({current:index, total:unused.length, detail:item.name || item.url || ''});
+        // A refused file does not stop the others; the message names it (WS-13).
+        try { await api('/api/delete-media', {method:'POST', body: JSON.stringify({url:item.url})}); deleted++; }
+        catch (err) { refused.push(`${item.name || item.url}: ${err.message}`); }
+        update({current:index + 1, total:unused.length});
       }
       update({mode:'indeterminate', message:'Updating media overview …', detail:'Reloading trash and usage status.'});
       await refreshContentState();
       invalidateDerivedChecks(false);
       renderMedia(); renderTrash();
-      toast(trf('{n} unused file(s) moved to trash.', {n: deleted}));
+      toast(trf('{n} unused file(s) moved to trash.', {n: deleted}) + (refused.length ? ' ' + trf('Not moved: {names}', {names: refused.join(' · ')}) : ''), Boolean(refused.length));
     });
   } catch (err) { toast(err.message, true); }
 }
@@ -7738,7 +8026,7 @@ async function insertMediaIntoCurrent(item) {
   if (item.kind === 'download') {
     const data = await modalDialog({title:'Insert download', fields:[{name:'label', label:'Linktext', value:item.name}], okText:'Insert'});
     if (!data) return;
-    insertText(`[${data.label || item.name}](${item.url})`);
+    insertText(`[${markdownPlainText(data.label || item.name)}](${mediaHref(item)})`);
     return;
   }
   const defaultAlt = item.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
@@ -7748,7 +8036,7 @@ async function insertMediaIntoCurrent(item) {
     ...imageOptionFields(NEW_IMAGE_OPTIONS)
   ], okText:'Insert'});
   if (!data) return;
-  insertImageMarkdown(item.url, data);
+  insertImageMarkdown(mediaHref(item), data);
 }
 function attrsFromData(data) {
   const attrs = [];
@@ -7760,7 +8048,7 @@ function attrsFromData(data) {
 }
 function insertImageMarkdown(url, data) {
   const titlePart = markdownTitlePart(data.caption);
-  insertText(`![${(data.alt || '').trim()}](${url}${titlePart})${attrsFromData(data)}`);
+  insertText(`![${markdownPlainText((data.alt || '').trim())}](${url}${titlePart})${attrsFromData(data)}`);
   previewCurrent(false);
 }
 const IMAGE_SIZES = ['original', 'small', 'medium', 'large', 'full'];
@@ -7818,7 +8106,7 @@ function markdownCharacterIsEscaped(value, index) {
   return backslashes % 2 === 1;
 }
 function unescapeMarkdownPunctuation(value) {
-  return String(value || '').replace(/\\([\\`*{}\[\]()#+\-.!_>~|"'])/g, '$1');
+  return String(value || '').replace(/\\([\\`*{}\[\]()#+\-.!_<>~|"'])/g, '$1');
 }
 // Address and optional title of a Markdown target; a title counts only after
 // whitespace, so "x_(1).png" stays one address.
@@ -7862,26 +8150,53 @@ function parseMarkdownTarget(raw) {
 // Inline code stays inside the block the website renders on its own, as
 // markdown_to_html splits it: a paragraph, a quote, a list item, a heading, a
 // table cell. Two backticks in different blocks are no code (UFG03).
-const MARKDOWN_LIST_ITEM_RE = /^( *)([-*+]|\d{1,9}[.)])\s+(.*\S)\s*$/;
+// White space and digits as Python reads them (str.strip, \s, \d), so the editor reads a line as the website does (VA-05).
+const MARKDOWN_SPACE = '\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
+const MARKDOWN_LEADING_SPACE_RE = new RegExp(`^[${MARKDOWN_SPACE}]+`);
+const MARKDOWN_TRAILING_SPACE_RE = new RegExp(`[${MARKDOWN_SPACE}]+$`);
+const markdownStripStart = value => String(value).replace(MARKDOWN_LEADING_SPACE_RE, '');
+const markdownStrip = value => markdownStripStart(value).replace(MARKDOWN_TRAILING_SPACE_RE, '');
+const MARKDOWN_LIST_ITEM_RE = new RegExp(`^( *)([-*+]|\\p{Nd}{1,9}[.)])[${MARKDOWN_SPACE}]+([^\\n]*[^${MARKDOWN_SPACE}])[${MARKDOWN_SPACE}]*$`, 'u');
+// A rule and a heading, read from a stripped line, as _HR_RE and _HEADING_RE.
+const MARKDOWN_HR_RE = /^([-*_])(?:[ \t]*\1){2,}$/;
+const MARKDOWN_HEADING_RE = new RegExp(`^#{1,6}[${MARKDOWN_SPACE}]+[^\\n]+$`, 'u');
 const MARKDOWN_MAX_QUOTE_DEPTH = 16;
 function markdownExpandTabs(line) {
-  let out = '';
-  for (const char of line) out += char === '\t' ? ' '.repeat(4 - (out.length % 4)) : char;
+  // Columns count characters, not UTF-16 units, and start again after a line break (str.expandtabs).
+  let out = '', column = 0;
+  for (const char of line) {
+    const width = char === '\t' ? 4 - (column % 4) : 1;
+    out += char === '\t' ? ' '.repeat(width) : char;
+    column = char === '\n' || char === '\r' ? 0 : column + width;
+  }
   return out;
 }
+// The cells of a table line: a pipe parts them behind an even number of backslashes, \\| too (_CELL_PIPE_RE, WD-02).
+function markdownCellSplit(line) {
+  const cells = [];
+  let start = 0;
+  for (const pipe of String(line).matchAll(/(?<!\\)(?:\\\\)*\|/g)) {
+    cells.push(line.slice(start, pipe.index + pipe[0].length - 1));
+    start = pipe.index + pipe[0].length;
+  }
+  return [...cells, String(line).slice(start)];
+}
 function markdownTableCells(line) {
-  let cells = String(line).trim().split(/(?<!\\)\|/);
-  if (cells.length > 1 && !cells[0].trim()) cells = cells.slice(1);
-  if (cells.length > 1 && !cells[cells.length - 1].trim()) cells = cells.slice(0, -1);
-  return cells.map(cell => cell.trim());
+  let cells = markdownCellSplit(markdownStrip(line));
+  if (cells.length > 1 && !markdownStrip(cells[0])) cells = cells.slice(1);
+  if (cells.length > 1 && !markdownStrip(cells[cells.length - 1])) cells = cells.slice(0, -1);
+  return cells.map(markdownStrip);
 }
 function markdownTableRow(line, header) {
-  const stripped = line.trim();
+  const stripped = markdownStrip(line);
   if (!stripped.includes('|') || stripped.startsWith('!')) return false;
+  // A heading, a quote or a list item below a table begins a block of its own, | in it or not (NE-02); a line that
+  // would open a fence, after quote marks too, stays a row (VA-01).
+  if (!header && !markdownCodeFence(line.slice(markdownQuoteMarks(line)[1])) && (stripped.startsWith('>') || MARKDOWN_HEADING_RE.test(stripped) || MARKDOWN_LIST_ITEM_RE.test(markdownExpandTabs(line)))) return false;
   return !header || markdownTableCells(stripped).some(Boolean);
 }
 function markdownTableSeparator(line) {
-  const stripped = String(line ?? '').trim();
+  const stripped = markdownStrip(line ?? '');
   return stripped.includes('|') && markdownTableCells(stripped).every(cell => /^:?-+:?$/.test(cell));
 }
 function markdownTableStartsAt(lines, index) {
@@ -7889,7 +8204,7 @@ function markdownTableStartsAt(lines, index) {
     && markdownTableCells(lines[index]).length === markdownTableCells(lines[index + 1]).length;
 }
 function markdownCodeFence(line) {
-  const match = /^( *)(`{3,}|~{3,})[ \t]*(.*?)[ \t]*$/.exec(markdownExpandTabs(line));
+  const match = /^( *)(`{3,}|~{3,})[ \t]*([^\n]*?)[ \t]*$/.exec(markdownExpandTabs(line));
   if (!match || (match[2][0] === '`' && match[3].includes('`'))) return null;
   return {indent: match[1].length, mark: match[2], info: match[3]};
 }
@@ -7897,10 +8212,85 @@ function markdownCodeFence(line) {
 // the way the website reads a quote, whose marks it takes off first (PC-7).
 // units, when given, learns which lines the website reads as one block, of
 // which kind, and where the text of a quote line starts (PF-1).
+// How many quote marks a line starts with (at most most) and where the text after them begins,
+// as the website takes them off (_quote_marks).
+function markdownQuoteMarks(line, most = -1) {
+  let depth = 0, at = 0;
+  while (depth !== most) {
+    const rest = markdownStripStart(line.slice(at));
+    if (!rest.startsWith('>')) break;
+    at = line.length - rest.length + 1;
+    if (line[at] === ' ') at++;
+    depth++;
+  }
+  return [depth, at];
+}
+// The comments the website hides, as mask_comments reads them: each character of one a
+// "\u001a", line breaks and every other character where they were. What opens first wins: a
+// comment runs to the next "-->"; code is read in the blocks the website makes - a fence after
+// the marks of a quote and ending with it, a code span inside its paragraph, list item, heading
+// or table cell (WK-01, RN-02, NN-05, T-02, T-05).
+function markdownCommentMask(text) {
+  if (!text.includes('<!--')) return text;
+  const lines = text.split('\n'), starts = [0], out = text.split(''), lastClose = text.lastIndexOf('-->');
+  for (const line of lines.slice(0, -1)) starts.push(starts[starts.length - 1] + line.length + 1);
+  const marks = lines.map(line => markdownQuoteMarks(line));
+  const content = lines.map((line, k) => line.slice(marks[k][1]));
+  const indentOf = value => { const expanded = markdownExpandTabs(value); return expanded.length - expanded.replace(/^ +/, '').length; };
+  const tableAt = k => k + 1 < lines.length && marks[k + 1][0] === marks[k][0] && markdownTableStartsAt(content.slice(k, k + 2), 0);
+  const beginsBlock = k => { const stripped = markdownStrip(content[k]); return !stripped || Boolean(markdownCodeFence(content[k]) || MARKDOWN_HR_RE.test(stripped) || MARKDOWN_HEADING_RE.test(stripped) || MARKDOWN_LIST_ITEM_RE.test(markdownExpandTabs(content[k])) || tableAt(k)); };
+  const unitEnds = new Map();
+  const unitEnd = k => {
+    if (!unitEnds.has(k)) {
+      const item = MARKDOWN_LIST_ITEM_RE.exec(markdownExpandTabs(content[k]));
+      let last = k;
+      while (!MARKDOWN_HEADING_RE.test(markdownStrip(content[k])) && last + 1 < lines.length && marks[last + 1][0] === marks[k][0] && !beginsBlock(last + 1)
+             && (!item || indentOf(content[last + 1]) >= item[1].length + 2)) last++;
+      for (let at = k; at <= last; at++) if (!unitEnds.has(at)) unitEnds.set(at, starts[last] + lines[last].length);
+    }
+    return unitEnds.get(k);
+  };
+  const runAt = (at, end) => { let to = at; while (to < end && text[to] === '`') to++; return to - at; };
+  let fence = null, table = -1, row = false, index = 0, pos = 0;
+  while (index < lines.length) {
+    const start = starts[index], end = start + lines[index].length;
+    if (pos <= start) {
+      const depth = marks[index][0];
+      if (fence && depth >= fence[1]) {
+        const closing = markdownCodeFence(lines[index].slice(markdownQuoteMarks(lines[index], fence[1])[1]));
+        if (closing && closing.mark[0] === fence[0][0] && closing.mark.length >= fence[0].length && !closing.info) fence = null;
+        index++; pos = end + 1; continue;
+      }
+      fence = null;
+      const found = markdownCodeFence(content[index]);
+      if (found) { fence = [found.mark, depth]; table = -1; index++; pos = end + 1; continue; }
+      row = depth === table && markdownTableRow(content[index], false);
+      if (!row && tableAt(index)) { table = depth; row = true; } else if (!row) table = -1;
+      pos = start + marks[index][1];
+    }
+    while (pos < end) {
+      if (text[pos] === '\\' && pos + 1 < end && /[!-/:-@[-`{-~]/.test(text[pos + 1])) pos += 2;
+      else if (text[pos] === '`') {
+        const length = runAt(pos, end);
+        let bound = row ? end : unitEnd(index);
+        if (row) bound = Math.min(end, pos + length + markdownCellSplit(text.slice(pos + length, end))[0].length);
+        let next = pos + length;
+        for (let at = pos + length, found; at < bound; at += found || 1) { found = runAt(at, bound); if (found === length) { next = at + found; break; } }
+        pos = next;
+      } else if (text.startsWith('<!--', pos) && pos + 4 <= lastClose) {
+        const close = text.indexOf('-->', pos + 4) + 3;
+        for (let at = pos; at < close; at++) if (out[at] !== '\n') out[at] = '\u001a';
+        pos = close; row = false;
+      } else pos++;
+    }
+    index++;
+    while (pos > end && index < lines.length && starts[index] + lines[index].length < pos) index++;
+  }
+  return out.join('');
+}
 function markdownWithoutCode(text, depth = 0, blockStarts = null, keepText = false, units = null) {
   const spaces = value => value.replace(/[^\n]/g, ' ');
   const blank = value => keepText ? value : spaces(value);
-  const unclosedComment = value => { for (let position = 0; ;) { const opener = value.indexOf('<!--', position); if (opener < 0) return -1; const close = value.indexOf('-->', opener + 4); if (close < 0) return opener; position = close + 3; } };
   // In the order the website reads them: code, then a backslash, then comments.
   // A masked character is text, not a blank: it stands as \u001a, so "/a\)b"
   // stays one address for the title rule of markdownTargetEnd (KL-2).
@@ -7918,19 +8308,23 @@ function markdownWithoutCode(text, depth = 0, blockStarts = null, keepText = fal
     }
   };
   const maskText = value => keepText ? value : maskComments(maskCode(value));
-  const maskCells = line => line.split(/(?<!\\)\|/).map(maskText).join('|');
-  const lines = String(text || '').split('\n');
+  const maskCells = line => markdownCellSplit(line).map(maskText).join('|');
+  // The comments the website hides, read once for the whole text (markdownCommentMask): a line of
+  // one keeps only its quote marks, a line it ends before text its marks in front (comment_free_lines).
+  const original = String(text || '').split('\n');
+  const lines = (keepText ? String(text || '') : markdownCommentMask(String(text || ''))).split('\n')
+    .map((line, at) => /[^ \t>\u001a]/.test(line) ? line.replace(/\u001a+$/, mark => ' '.repeat(mark.length))
+      : original[at].match(/^[ \t>]*/)[0] + ' '.repeat(line.length - original[at].match(/^[ \t>]*/)[0].length));
   const out = [];
   let unit = [], unitKind = '', codeMark = '', listIndent = -1;
   let unitFirst = 0;
   const note = (kind, first, count = 1) => { if (units) units.push({kind, first, count}); };
   const flush = () => { if (unit.length) { out.push(maskText(unit.join('\n'))); note(unitKind, unitFirst, unit.length); } unit = []; unitKind = ''; };
   const add = (kind, line, index) => { if (unitKind !== kind) flush(); if (!unit.length) unitFirst = index; unitKind = kind; unit.push(line); };
-  const lastCommentEnd = lines.findLastIndex(line => line.includes('-->'));
   const enterItem = indent => { if (listIndent < 0 || indent < listIndent + 2) listIndent = -1; };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const stripped = line.trim();
+    const stripped = markdownStrip(line);
     const fence = markdownCodeFence(line);
     if (codeMark) {
       if (fence && fence.mark[0] === codeMark[0] && fence.mark.length >= codeMark.length && !fence.info) codeMark = '';
@@ -7939,72 +8333,50 @@ function markdownWithoutCode(text, depth = 0, blockStarts = null, keepText = fal
     }
     if (fence) { flush(); enterItem(fence.indent); codeMark = fence.mark; out.push(blank(line)); note('fence-open', i); continue; }
     if (!stripped) { flush(); out.push(line); note('blank', i); continue; }
-    if (stripped.startsWith('<!--') && i <= lastCommentEnd) {
-      let end = i;
-      while (end < lines.length && !lines[end].includes('-->')) end++;
-      const afterClose = end < lines.length ? lines[end].slice(lines[end].indexOf('-->') + 3) : '';
-      if (end < lines.length && (end > i || !afterClose.trim() || unclosedComment(afterClose) >= 0)) {
-        flush();
-        for (; i < end; i++) { out.push(blank(lines[i])); note('comment', i); }
-        // Text after the closing of a comment of several lines is a paragraph, as the website renders it (G3G-1);
-        // a comment opened on that line and closed later hides its lines as well, after a comment of several
-        // lines (G4-1) and after one of a single line (N3-A).
-        for (;;) {
-          const line = lines[i];
-          let position = line.indexOf('-->') + 3, masked = blank(line.slice(0, position)), next = -1;
-          for (;;) {
-            const opener = line.indexOf('<!--', position);
-            if (opener < 0) { masked += line.slice(position); break; }
-            const close = line.indexOf('-->', opener + 4);
-            if (close >= 0) { masked += line.slice(position, close + 3); position = close + 3; continue; }
-            next = i + 1;
-            while (next < lines.length && !lines[next].includes('-->')) next++;
-            if (next >= lines.length) { masked += line.slice(position); next = -1; break; }
-            masked += line.slice(position, opener) + blank(line.slice(opener));
-            break;
-          }
-          if (masked.trim()) add('paragraph', masked, i); else { out.push(masked); note('comment', i); }
-          if (next < 0) break;
-          flush();
-          for (i++; i < next; i++) { out.push(blank(lines[i])); note('comment', i); }
-        }
-        continue;
-      }
-    }
     if (markdownTableStartsAt(lines, i)) {
-      flush(); listIndent = -1;
+      flush(); enterItem(markdownExpandTabs(line).length - markdownStripStart(markdownExpandTabs(line)).length);
       out.push(maskCells(line), lines[i + 1]); note('table', i); note('table-separator', i + 1);
       i += 2;
       while (i < lines.length && markdownTableRow(lines[i], false)) { note('table', i); out.push(maskCells(lines[i++])); }
       i--;
       continue;
     }
-    if (/^([-*_])(?:[ \t]*\1){2,}$/.test(stripped)) { flush(); listIndent = -1; out.push(line); note('hr', i); continue; }
-    if (/^#{1,6}\s+.+$/.test(stripped)) { flush(); listIndent = -1; out.push(maskText(line)); note('heading', i); continue; }
+    // A heading, a rule or a table indented under a list item stays in it (WD-03).
+    if (MARKDOWN_HR_RE.test(stripped)) { flush(); enterItem(markdownExpandTabs(line).length - markdownStripStart(markdownExpandTabs(line)).length); out.push(line); note('hr', i); continue; }
+    if (MARKDOWN_HEADING_RE.test(stripped)) { flush(); enterItem(markdownExpandTabs(line).length - markdownStripStart(markdownExpandTabs(line)).length); out.push(maskText(line)); note('heading', i); continue; }
     if (stripped.startsWith('>')) {
       let end = i;
       const heads = [], contents = [], tails = [];
-      while (end < lines.length && lines[end].trim().startsWith('>')) {
+      while (end < lines.length && markdownStrip(lines[end]).startsWith('>')) {
         const raw = lines[end];
-        const inner = raw.trim();
-        const lead = raw.length - raw.trimStart().length;
+        const inner = markdownStrip(raw);
+        const lead = raw.length - markdownStripStart(raw).length;
         const skip = inner[1] === ' ' ? 2 : 1;
         heads.push(raw.slice(0, lead + skip));
         contents.push(inner.slice(skip));
         tails.push(raw.slice(lead + inner.length));
         end++;
       }
-      if (contents.some(content => content.trim())) {
+      if (contents.some(content => markdownStrip(content))) {
         flush();
-        enterItem(markdownExpandTabs(line).length - markdownExpandTabs(line).trimStart().length);
+        enterItem(markdownExpandTabs(line).length - markdownStripStart(markdownExpandTabs(line)).length);
         const inner = units ? [] : null;
-        const masked = depth < MARKDOWN_MAX_QUOTE_DEPTH ? markdownWithoutCode(contents.join('\n'), depth + 1, null, keepText, inner).split('\n') : maskText(contents.join('\n')).split('\n');
+        const innerStarts = new Set([0]);
+        const masked = depth < MARKDOWN_MAX_QUOTE_DEPTH ? markdownWithoutCode(contents.join('\n'), depth + 1, innerStarts, keepText, inner).split('\n') : maskText(contents.join('\n')).split('\n');
         if (inner && depth >= MARKDOWN_MAX_QUOTE_DEPTH) inner.push({kind: 'paragraph', first: 0, count: contents.length});
         // A unit inside a quote: its lines start after the quote marks.
         for (const found of inner || []) units.push({kind: found.kind, first: found.first + i, count: found.count, cols: Array.from({length: found.count}, (_, k) => heads[found.first + k].length + (found.cols ? found.cols[k] : 0))});
         // The "> " of each line is no text of the quote: a link whose title
         // stands on the next line of a quote reads as on the website (PC-7).
-        masked.forEach((content, index) => out.push(spaces(heads[index]) + content + tails[index]));
+        // A block of the quote stays one block: each line was one, and braces or a link text over two
+        // lines of one quoted paragraph were not read - the wrong picture was removed (NG-04b).
+        let at = 0, group = [];
+        masked.forEach((content, index) => {
+          if (index && innerStarts.has(at)) { out.push(group.join('\n')); group = []; }
+          group.push(spaces(heads[index]) + content + tails[index]);
+          at += content.length + 1;
+        });
+        out.push(group.join('\n'));
         i = end - 1;
         continue;
       }
@@ -8069,7 +8441,7 @@ function markdownBracketsBalance(source, start, end) {
 }
 // Where the text of a link ends, as the website reads it: the "](" of an image
 // inside belongs to that image, so a logo with words stays one link (B-1).
-function markdownLinkLabelEnd(source, labelStart) {
+function markdownLinkLabelEnd(source, labelStart, blockStarts = null) {
   let at = labelStart;
   let limit = Math.min(source.length, labelStart + 1002);
   while (at < limit) {
@@ -8079,11 +8451,23 @@ function markdownLinkLabelEnd(source, labelStart) {
     const end = markdownTargetEnd(source, close + 2);
     if (end < 0) return close;
     let after = end + 1;
-    if (source[after] === '{') { const shut = source.slice(after + 1, Math.min(source.length, after + 1002)).indexOf('}'); if (shut >= 0) after = after + 2 + shut; }
+    const shut = markdownBracesEnd(source, after, blockStarts);
+    if (shut >= 0) after = shut + 1;
     limit = Math.min(source.length, limit + after - close);
     at = after;
   }
   return -1;
+}
+// The "}" of the braces opened at ``at`` behind an image or a link, read as the website reads them: within 1000
+// characters and in the same block. A later paragraph is no part of them; removing the image removed it (NG-04a).
+function markdownBracesEnd(source, at, blockStarts) {
+  const shut = source[at] === '{' ? source.slice(at + 1, Math.min(source.length, at + 1002)).indexOf('}') : -1;
+  return shut < 0 || markdownCrossesBlock(source, at, at + 1 + shut, blockStarts) ? -1 : at + 1 + shut;
+}
+// Whether a block starts between from and to: the website reads a link or its braces inside one block.
+function markdownCrossesBlock(source, from, to, blockStarts) {
+  for (let line = source.indexOf('\n', from); line >= 0 && line < to; line = source.indexOf('\n', line + 1)) if (blockStarts?.has(line + 1)) return true;
+  return false;
 }
 function markdownImages(text) {
   const raw = String(text || '');
@@ -8100,9 +8484,13 @@ function markdownImages(text) {
     const labelStart = index + (isImage ? 2 : 1);
     if (isLink) {
       // A link whose text holds images: they are part of the link, no figures.
-      const close = markdownLinkLabelEnd(source, labelStart);
+      const close = markdownLinkLabelEnd(source, labelStart, blockStarts);
       const targetEnd = close > labelStart ? markdownTargetEnd(source, close + 2) : -1;
-      if (targetEnd > close + 2 && source.slice(labelStart, close).includes('![') && markdownBracketsBalance(source, labelStart, close)) linkTexts.push([labelStart, close]);
+      // Its end with the braces behind it: removing its one image removes the link around it as well (NG-04).
+      const shut = targetEnd > close + 2 ? markdownBracesEnd(source, targetEnd + 1, blockStarts) : -1;
+      const linkEnd = shut >= 0 ? shut + 1 : targetEnd + 1;
+      // A link text over two blocks is none: the image in it is a figure there, and found as one (NG-04a).
+      if (targetEnd > close + 2 && source.slice(labelStart, close).includes('![') && markdownBracketsBalance(source, labelStart, close) && !markdownCrossesBlock(source, labelStart, close, blockStarts)) linkTexts.push([labelStart, close, linkEnd]);
     }
     const labelEnd = source.slice(labelStart, Math.min(source.length, labelStart + 1002)).indexOf('](');
     if (labelEnd < 0 || (!isImage && labelEnd === 0) || !markdownBracketsBalance(source, labelStart, labelStart + labelEnd)) { index++; continue; }
@@ -8114,85 +8502,186 @@ function markdownImages(text) {
     const targetEnd = markdownTargetEnd(source, targetStart);
     if (isLink && source.startsWith('![', labelStart) && targetEnd >= 0) {
       // A link around an image: the image inside is the image to edit.
-      let after = targetEnd + 1;
-      if (source[after] === '{') { const close = source.slice(after + 1, Math.min(source.length, after + 1002)).indexOf('}'); if (close >= 0) after = after + 2 + close; }
-      if (source.startsWith('](', after)) { index++; continue; }
+      const shut = markdownBracesEnd(source, targetEnd + 1, blockStarts);
+      if (source.startsWith('](', shut >= 0 ? shut + 1 : targetEnd + 1)) { index++; continue; }
     }
     if (targetEnd < 0 || targetEnd === targetStart) { index++; continue; }
     let end = targetEnd + 1;
     let attrs = '';
-    if (source[end] === '{') {
-      const close = source.slice(end + 1, Math.min(source.length, end + 1002)).indexOf('}');
-      if (close >= 0) { attrs = raw.slice(end + 1, end + 1 + close); end = end + 2 + close; }
-    }
+    const shut = markdownBracesEnd(source, end, blockStarts);
+    if (shut >= 0) { attrs = raw.slice(end + 1, shut); end = shut + 1; }
     if (isImage) {
       const target = parseMarkdownTarget(view.slice(targetStart, targetEnd));
       // The website shows an image that is a link's whole text inside that link, not as a figure (N8-3).
       const box = linkTexts.find(([from, to]) => index >= from && end <= to);
       // The one image of a link with a size or an alignment is a figure there (JP-9).
-      const linkFigure = !!box && !source.slice(box[0], index).trim() && !source.slice(end, box[1]).trim() && imagePlacementGiven(attrs);
-      images.push({start: index, end, raw: raw.slice(index, end), alt: raw.slice(labelStart, labelStart + labelEnd), url: target.url, rawUrl: target.rawUrl, caption: target.caption, attrs, linked: !!box, linkFigure});
+      const sole = !!box && !source.slice(box[0], index).trim() && !source.slice(end, box[1]).trim();
+      const linkFigure = sole && imagePlacementGiven(attrs);
+      // The link it alone stands in, also without a size: edited from the text, it goes with it (T04).
+      images.push({start: index, end, raw: raw.slice(index, end), alt: raw.slice(labelStart, labelStart + labelEnd), url: target.url, rawUrl: target.rawUrl, caption: target.caption, attrs, linked: !!box, linkFigure, link: linkFigure ? [box[0] - 1, box[2]] : null, soleLink: sole ? [box[0] - 1, box[2]] : null});
     }
     index = end;
   }
   return images;
 }
-function parseImageMarkdownBySrc(src, occurrence = 0) {
-  const normalized = normalizeMediaUrl(src);
-  // Counted like the preview's figures: a linked image has one only with a size or an alignment.
-  const matching = markdownImages(el.body.value).filter(image => (!image.linked || image.linkFigure) && image.url && normalizeMediaUrl(image.url) === normalized);
-  const found = matching[occurrence];
-  return found ? {start: found.start, end: found.end, raw: found.raw, alt: found.alt, url: found.url, rawUrl: found.rawUrl, caption: found.caption, ...imageOptionsFromAttrs(found.attrs)} : null;
+// The image whose Markdown holds the cursor - inside it, not right behind it, where the button inserts one -,
+// counted among the images of its address like the figures of the preview. Safari hands no click on to the
+// preview, a frame without scripts, so this is the way to the dialog there, and with the keyboard (V102-08).
+function imageUnderCursor() {
+  const from = el.body.selectionStart, to = el.body.selectionEnd;
+  // A linked image without a size has no figure in the preview, but from the text it is edited too (N05).
+  const images = markdownImages(el.body.value).filter(image => image.url);
+  const found = images.find(image => image.start < from && to < image.end);
+  if (!found) return null;
+  const normalized = normalizeMediaUrl(found.url);
+  return {src: found.url, occurrence: images.filter(image => normalizeMediaUrl(image.url) === normalized).indexOf(found)};
 }
+function parseImageMarkdownBySrc(src, occurrence = 0, fromText = false) {
+  const normalized = normalizeMediaUrl(src);
+  // Counted like the preview's figures: a linked image has one only with a size or an alignment. From the text
+  // (the cursor in the image, V102-08) every image counts, a linked one without a size too (N05).
+  const matching = markdownImages(el.body.value).filter(image => (fromText || !image.linked || image.linkFigure) && image.url && normalizeMediaUrl(image.url) === normalized);
+  const found = matching[occurrence];
+  return found ? {start: found.start, end: found.end, link: found.link, soleLink: found.soleLink, raw: found.raw, alt: found.alt, url: found.url, rawUrl: found.rawUrl, caption: found.caption, ...imageOptionsFromAttrs(found.attrs)} : null;
+}
+// A media item names its file with url (used_by, deleting, choosing) and gives
+// its address with href: a file put into static/ by hand may have "#" or "%" in
+// its name, and the path as an address showed or inserted another file (WS-01).
+function mediaHref(item) { return item?.href || item?.url || ''; }
 function normalizeMediaUrl(url) {
   try { return new URL(url, location.origin).pathname; } catch { return String(url || '').split('?')[0]; }
 }
-async function editImageBySrc(src, occurrence = 0) {
-  const found = parseImageMarkdownBySrc(src, occurrence);
+async function editImageBySrc(src, occurrence = 0, fromText = false) {
+  const found = parseImageMarkdownBySrc(src, occurrence, fromText);
   if (!found) { toast('This image could not be found unambiguously in the Markdown.', true); return; }
+  // The dialog shows the text as the website does; a text left as it was stays as it was written (WS-06).
+  const shownAlt = unescapeMarkdownPunctuation(found.alt);
   const data = await modalDialog({title:'Edit image', text:'Werkstatt updates the Markdown code in the editor.', fields:[
     {name:'action', label:'Aktion', type:'select', value:'update', options:[{value:'update', label:'Update image data'}, {value:'remove', label:'Remove image from content'}]},
-    {name:'alt', label:'Alt text', value:found.alt},
+    {name:'alt', label:'Alt text', value:shownAlt},
     {name:'caption', label:'Caption optional', value:found.caption},
     ...imageOptionFields(found)
   ], okText:'Apply'});
   if (!data) return;
-  const before = el.body.value.slice(0, found.start);
-  const after = el.body.value.slice(found.end);
   if (data.action === 'remove') {
+    // A linked image goes with the link around it: "[](/ziel/)" stayed and the website showed it as text (NG-04).
+    const [from, to] = found.link || found.soleLink || [found.start, found.end];
+    const before = el.body.value.slice(0, from);
+    const after = el.body.value.slice(to);
     // Only the line breaks around the image close up; code elsewhere keeps its blank lines (N8-4).
     const head = before.replace(/\n+$/, '');
     const tail = after.replace(/^\n+/, '');
     const breaks = Math.min(2, before.length - head.length + after.length - tail.length);
-    replaceBodyRange(head && tail ? '\n'.repeat(breaks) : '', head.length, found.end + after.length - tail.length);
+    replaceBodyRange(head && tail ? '\n'.repeat(breaks) : '', head.length, to + after.length - tail.length);
   } else {
     const titlePart = markdownTitlePart(data.caption);
-    const attrPart = attrsFromData(data);
-    replaceBodyRange(`![${(data.alt || '').trim()}](${found.rawUrl || found.url}${titlePart})${attrPart}`, found.start, found.end, 'select');
+    // A linked image is a figure with its caption only with a size or an alignment: original size is written (NG-05),
+    // also beside a zoom setting - {lightbox=no} alone made it a plain linked picture without its caption (NG-05a).
+    let attrPart = attrsFromData(data);
+    // A linked image without a size shows a caption only as such a figure too (T04); without one it stays as it was.
+    if ((found.link || (found.soleLink && titlePart)) && !imagePlacementGiven(attrPart)) attrPart = `{size=original${attrPart ? ' ' + attrPart.slice(1, -1) : ''}}`;
+    const alt = (data.alt || '').trim() === shownAlt.trim() ? found.alt.trim() : markdownPlainText((data.alt || '').trim());
+    replaceBodyRange(`![${alt}](${found.rawUrl || found.url}${titlePart})${attrPart}`, found.start, found.end, 'select');
   }
   await previewCurrent(false);
 }
+const boundPreviewDocuments = new WeakSet();
+
+// A-03: the place of the keyboard in the preview, the image that has the
+// focus there with its ring shown. A preview drawn anew gives the focus to the
+// image at the same place; a mouse leaves no ring and nothing is carried.
+// The link around the picture, not one in its caption, or the figure itself.
+function previewImageControl(fig) {
+  const link = fig.querySelector('img')?.closest('a[href]');
+  return link && fig.contains(link) ? link : fig;
+}
+function focusCarriedPreviewImage() {
+  try {
+    const doc = el.previewFrame.contentDocument;
+    if (state.previewFocusCarry == null || !doc || !boundPreviewDocuments.has(doc)) return;
+    if (document.activeElement !== el.previewFrame || doc.activeElement !== doc.body) return;
+    const fig = doc.querySelectorAll('figure.image-block')[state.previewFocusCarry];
+    if (fig) previewImageControl(fig).focus();
+  } catch { /* the preview is being replaced */ }
+}
+function previewKeyboardImageIndex(doc) {
+  try {
+    const active = doc?.activeElement;
+    if (document.activeElement !== el.previewFrame || !active || active === doc.body || !active.matches(':focus-visible')) return null;
+    const fig = active.closest('figure.image-block');
+    return fig ? Array.from(doc.querySelectorAll('figure.image-block')).indexOf(fig) : null;
+  } catch { return null; }
+}
+
 function bindPreviewImageEditing() {
   try {
     const doc = el.previewFrame.contentDocument;
-    if (!doc) return;
+    // A document still being read is bound once it is read; one already bound
+    // keeps its listeners, a second set would open each dialog twice.
+    if (!doc || doc.readyState === 'loading' || boundPreviewDocuments.has(doc)) return;
+    boundPreviewDocuments.add(doc);
+    const events = previewDeliversEvents(doc);
     const occurrenceByUrl = new Map();
-    doc.querySelectorAll('figure.image-block').forEach(fig => {
+    const figures = Array.from(doc.querySelectorAll('figure.image-block'));
+    figures.forEach((fig, index) => {
       const link = fig.querySelector('a.image-zoom-link');
       const img = fig.querySelector('img');
       const src = link?.getAttribute('href') || img?.getAttribute('src') || '';
       const normalized = normalizeMediaUrl(src);
       const occurrence = occurrenceByUrl.get(normalized) || 0;
       occurrenceByUrl.set(normalized, occurrence + 1);
-      fig.title = 'Edit image';
+      if (!events) {
+        // Safari: a click or a key in the preview never reaches Werkstatt, so
+        // the image is no control there. It says how it is edited (L-07, V102-08).
+        // Its link - to enlarge it, or its own - is none in the preview either:
+        // it said "Enlarge image" over the picture and kept a Tab stop (WS110-01).
+        const hint = tr('To edit it, put the cursor into this image in the text and click “Image”.');
+        fig.title = hint;
+        const control = previewImageControl(fig);
+        if (control !== fig) {
+          control.removeAttribute('href');
+          control.title = hint;
+          control.style.cursor = 'auto';
+        }
+        return;
+      }
+      fig.title = tr('Edit image');
       fig.style.cursor = 'pointer';
       fig.addEventListener('click', ev => {
         ev.preventDefault();
         ev.stopPropagation();
         editImageBySrc(src, occurrence);
       }, true);
+      // A-03, A-05: every image is one control that edits it, for the keyboard
+      // and a screen reader alike: its link (to enlarge it, or its own), named
+      // so instead of "Enlarge image", or else the figure with a Tab stop.
+      const alt = (img?.getAttribute('alt') || '').trim();
+      const control = previewImageControl(fig);
+      if (control === fig) fig.tabIndex = 0;
+      control.setAttribute('role', 'button');
+      control.setAttribute('aria-label', alt ? `${tr('Edit image')}: ${alt}` : tr('Edit image'));
+      control.title = tr('Edit image');
+      control.addEventListener('keydown', ev => {
+        if (ev.target !== control || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+        ev.preventDefault();
+        editImageBySrc(src, occurrence);
+      });
     });
+    if (el.modal.hidden) focusCarriedPreviewImage();
   } catch {}
+}
+
+// A-02: the skip link takes the keyboard to the work area that is shown now:
+// the content list, a section, the editor or the media library.
+function skipToWorkArea(ev) {
+  ev.preventDefault();
+  const area = ['#browserPane', '#workspacePane', '.editor-pane', '#mediaWorkspace']
+    .map(selector => document.querySelector(selector))
+    .find(node => node && !node.hidden && node.getClientRects().length && getComputedStyle(node).display !== 'none');
+  if (!area) return;
+  area.classList.add('skip-target');
+  if (!area.hasAttribute('tabindex')) area.setAttribute('tabindex', '-1');
+  area.focus();
 }
 
 function clearEditorAfterProjectReset() {
@@ -8266,6 +8755,8 @@ async function resetWerkstatt(mode, button = null) {
         setClean('settings');
         setClean('content');
         toast(resetResultToast(data));
+        // The reset built the website already; links moved after it are built in again (WS-102-04, N02).
+        offerMovedLinks(data.moved_links).then(moved => { if (moved) buildSite(true).catch(() => {}); }).catch(() => {});
       }));
     } catch (err) { toast(err.message, true); }
   };
@@ -8342,11 +8833,15 @@ function updateSlugFromTitle() {
   if (state.currentType === 'page') {
     const currentMenuLabel = el.pageMenuLabel.value;
     if (!currentMenuLabel.trim() || currentMenuLabel === state.lastAutoPageMenuLabel) {
-      el.pageMenuLabel.value = el.title.value;
-      state.lastAutoPageMenuLabel = el.title.value;
+      const label = pageMenuLabelFrom(el.title.value);
+      el.pageMenuLabel.value = label;
+      state.lastAutoPageMenuLabel = label;
     }
   }
 }
+// A menu label has at most 200 characters, a title 300: the whole title as
+// the label refused the page, its menu link switched off or not (W-04).
+function pageMenuLabelFrom(title) { return Array.from(String(title || '')).slice(0, 200).join(''); }
 function toggleZen(forceOff = false) {
   if (!document.body.classList.contains('editor-mode') && !forceOff) {
     toast('Zen mode is only available in the editor.', true);
@@ -8379,6 +8874,7 @@ function bindEvents() {
   document.addEventListener('keydown', ev => {
     if (ev.key === 'Escape') closeActionMenus();
   });
+  document.getElementById('skipToWork')?.addEventListener('click', skipToWorkArea);
   el.newPageBtn.addEventListener('click', newPage); el.saveBtn.addEventListener('click', ev => withButtonBusy(ev.currentTarget, 'Saving …', () => saveCurrent())); if (el.editorDetailsBtn) el.editorDetailsBtn.addEventListener('click', toggleEditorDetails); el.previewBtn.addEventListener('click', toggleEditorPreview); el.buildBtn.addEventListener('click', ev => withButtonBusy(ev.currentTarget, 'Baue …', () => buildSite())); el.openSiteBtn.addEventListener('click', ev => withButtonBusy(ev.currentTarget, 'Opening …', () => openSite())); el.openFolderBtn.addEventListener('click', ev => withButtonBusy(ev.currentTarget, 'Opening folder …', () => openPublicFolder())); el.zenBtn.addEventListener('click', () => toggleZen()); el.quitBtn.addEventListener('click', shutdownStudio);
   for (const name of ['posts','pages','structure','design','tags','menu','widgets','media','import','safety','trash','reset','help','about']) el[name + 'Tab'].addEventListener('click', () => navigateToPanel(name));
   $$('[data-help-panel]').forEach(btn => btn.addEventListener('click', () => navigateToPanel(btn.dataset.helpPanel)));

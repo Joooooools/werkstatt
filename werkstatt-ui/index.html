@@ -1,4 +1,7 @@
 <!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only
+     Werkstatt – © 2026 Jools – https://kjojo.de
+     GNU AGPL v3 with additional terms under section 7, see LICENSE -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -17,11 +20,12 @@
        is already shown in the top bar, so this one is for assistive technology
        only rather than duplicating it on screen. -->
   <h1 class="sr-only">Werkstatt</h1>
+  <a id="skipToWork" class="skip-link" href="#">Skip to work area</a>
   <header class="topbar">
     <div class="topbar-title">
       <img class="app-logo" src="/werkstatt/werkstatt-app-icon.png" alt="" aria-hidden="true">
       <div>
-        <strong>Werkstatt <span id="versionBadge" class="version-badge">1.0.0</span></strong>
+        <strong>Werkstatt <span id="versionBadge" class="version-badge">1.1.0</span></strong>
         <span id="stateText">local</span>
       </div>
     </div>
@@ -94,6 +98,7 @@
         <label>Title of the post index <input id="postSectionTitle" type="text" placeholder="Blog"><small class="field-help">Only for an optional post index, e.g. /blog/.</small></label>
         <label>Description of the post index <textarea id="postSectionDescription" rows="2"></textarea></label>
         <label class="checkline"><input id="postIndexEnabled" type="checkbox"> Generate an additional post index</label>
+        <p class="hint">Only used when “With a custom prefix” is selected above.</p>
 
         <h3>Category index pages</h3>
         <p class="hint">These pages collect posts of a category, e.g. /categories/linux/. This is independent of whether the category appears in the post URL.</p>
@@ -470,7 +475,7 @@
         <button id="mediaUploadImageBtn" type="button" class="wide">Upload image</button>
         <button id="mediaUploadFileBtn" type="button" class="wide">Upload download</button>
         <button id="deleteUnusedMediaBtn" type="button" class="wide danger">Delete unused media</button>
-        <p class="hint">Tip: Click an image in the preview to edit its alt text, caption, size, alignment or lightbox.</p>
+        <p class="hint">Tip: To edit the alt text, caption, size, alignment or lightbox of an image, click it in the preview, or put the cursor into the image in the text and click “Image”.</p>
       </section>
 
       <section id="importPanel" class="side-panel"></section>
@@ -574,7 +579,7 @@ public/assets/...</pre>
           <ul class="help-list">
             <li>Create a preview first, review conflicts and apply the import only afterwards. Discarding a preview does not change the project.</li>
             <li>Werkstatt and Markdown imports can preserve existing status values. WordPress and Ghost content is initially imported as drafts for safe follow-up.</li>
-            <li>“Needs review” shows imported content with pending follow-up. “With missing media” shows technical markers for images or downloads that were not transferred.</li>
+            <li>“Needs review” shows imported content with pending follow-up. “With missing imported media” shows technical markers for images or downloads that were not transferred.</li>
             <li>A successful import does not rebuild public/ automatically. Review the imported content and then run “Build website” or the publish check.</li>
             <li>If an error or cancellation occurs while writing, Werkstatt rolls the import back completely; the safety backup remains available.</li>
           </ul>
@@ -663,7 +668,7 @@ public/assets/...</pre>
           </div>
 
           <div class="about-stat-grid">
-            <div class="about-stat"><strong id="aboutVersionValue">1.0.0</strong><span>Version</span></div>
+            <div class="about-stat"><strong id="aboutVersionValue">1.1.0</strong><span>Version</span></div>
             <div class="about-stat"><strong>static</strong><span>Output</span></div>
             <div class="about-stat"><strong>local</strong><span id="aboutHostValue">127.0.0.1</span></div>
             <div class="about-stat"><strong>AGPLv3</strong><span>License</span></div>
@@ -869,7 +874,7 @@ public/assets/...</pre>
         <button type="button" data-action="table" title="Insert table">Table</button>
         <span class="divider"></span>
         <button type="button" data-action="link" title="Insert link">Link</button>
-        <button type="button" data-action="image" title="Insert image with alt text and optional caption">Image</button>
+        <button type="button" data-action="image" title="Insert an image with alt text and an optional caption. If the cursor is inside an image, you edit that image instead.">Image</button>
         <button type="button" data-action="download" title="Insert file as download">File</button>
         <button type="button" data-action="emoji" title="Insert emoji/smiley">🙂</button>
       </div>
@@ -1020,6 +1025,8 @@ public/assets/...</pre>
     .lang-setup__choice strong, .lang-setup__choice small { display: block; }
     .lang-setup__choice small { margin-top: .22rem; opacity: .78; line-height: 1.4; }
     .lang-setup__create { width: 100%; margin-top: .65rem; }
+    .lang-setup { align-items: flex-start; overflow-y: auto; }
+    .lang-setup__card { margin-block: auto; }
   </style>
 </body>
 </html>

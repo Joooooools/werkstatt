@@ -1,4 +1,4 @@
-# Werkstatt 1.0.0
+# Werkstatt 1.1.0
 
 *Documentation is available in **English** (this section) and **Deutsch** (below the divider).*
 
@@ -8,26 +8,26 @@ Werkstatt is a local, self-contained Python web app for editing and publishing a
 
 ## Verify and fully extract the download
 
-Werkstatt must not be started directly from the opened `.zip` file. Download `werkstatt-1.0.0.zip` and `werkstatt-1.0.0.zip.sha256` into the same folder, verify the SHA-256 checksum and fully extract the archive into a locally writable folder.
+Werkstatt must not be started directly from the opened `.zip` file. Download `werkstatt-1.1.0.zip` and `werkstatt-1.1.0.zip.sha256` into the same folder, verify the SHA-256 checksum and fully extract the archive into a locally writable folder.
 
 Linux:
 
 ```bash
-sha256sum -c werkstatt-1.0.0.zip.sha256
-unzip werkstatt-1.0.0.zip
+sha256sum -c werkstatt-1.1.0.zip.sha256
+unzip werkstatt-1.1.0.zip
 ```
 
 macOS:
 
 ```bash
-shasum -a 256 -c werkstatt-1.0.0.zip.sha256
-unzip werkstatt-1.0.0.zip
+shasum -a 256 -c werkstatt-1.1.0.zip.sha256
+unzip werkstatt-1.1.0.zip
 ```
 
 Windows PowerShell:
 
 ```powershell
-$archive = 'werkstatt-1.0.0.zip'
+$archive = 'werkstatt-1.1.0.zip'
 $expected = (Get-Content "$archive.sha256").Split()[0].ToLower()
 $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
 if ($actual -ne $expected) { throw 'SHA-256 checksum mismatch' }
@@ -102,7 +102,7 @@ First fully extract the archive, then double-click `start-windows.bat`. Alternat
 py -3 werkstatt.py
 ```
 
-The starter first uses the Windows Python launcher and falls back to a suitable `python` command. It does not start with Python below 3.12. If Windows SmartScreen appears, continue only after a successful SHA256 comparison and only for the unchanged downloaded release via "More info". Do not disable the security feature system-wide.
+The starter first uses the Windows Python launcher and falls back to a suitable `python` command. It does not start with Python below 3.12. If Windows SmartScreen appears, continue only after a successful SHA256 comparison and only for the unchanged downloaded release via "More info". Depending on the settings, Windows shows "Open File - Security Warning" instead; continue there with "Run" under the same conditions. It asks again on every start until the checkbox in that window is cleared. Do not disable the security feature system-wide.
 
 The Windows starter ships with CRLF line endings and also works in paths with spaces.
 
@@ -160,6 +160,8 @@ Port `7070` is the starting value. If it is busy, Werkstatt checks locally up to
 The address printed in the terminal carries the session key of this run (`http://127.0.0.1:7070/?token=…`). Open Werkstatt through that address: the browser keeps the key for exactly this address and then keeps working under the plain address. Typing the plain address into a different browser, or into the same one after a restart, shows a short note instead of the interface — fetch the current address from the Werkstatt window or with `--status`. This is what keeps another account on the same computer out of your project.
 
 Werkstatt reuses an already running instance of the same project. `--no-reuse` does not start a second one: it refuses to reuse, and because a second writable instance for the same project is not allowed, it stops with an error. To work in parallel, use a copy of the project folder.
+
+**One tab:** Werkstatt is meant to be used in a single browser tab. With several tabs open at once, actions taken in an outdated tab can affect the wrong entry.
 
 **Several websites:** Each website is its own Werkstatt folder; the folder holds the program and the data of exactly this website. For a second website, unpack the Werkstatt package again into a new folder and start Werkstatt from there. Both can run at the same time: the second one takes the next free port, for example `7071`.
 
@@ -268,8 +270,10 @@ A new version goes into its own folder; the old folder stays untouched until the
 2. Quit the old version.
 3. Unpack the new version into a new, empty folder. Do not unpack it over the old folder.
 4. Start the new version and complete the first start.
-5. Under **Safety → Restore backup**, click **Choose backup file** and choose the backup from the `backups/` folder of the old folder. Werkstatt takes over posts, pages, media, settings, menus, widgets, categories, tags, custom CSS, custom HTML and the trash.
+5. Under **Safety → Restore backup**, click **Choose backup file** and choose the backup from the `backups/` folder of the old folder. Werkstatt takes over posts, pages, media, settings, menus, widgets, categories, tags, custom CSS, custom HTML, custom themes and the trash.
 6. Build the website and check it. Keep the old folder until everything works in the new one.
+
+If the backup in the old version stops with a message about a file, the message names the file. A file named `.DS_Store`, for example `themes-local/.DS_Store`, comes from the Finder on a Mac: it creates such files by itself and does not show them. A file whose name begins with `._`, for example `content/._my-post.md`, can come from macOS as well, which writes such files on USB sticks and other disks that Apple did not format; it can also be a file of your own. In Terminal, type `cd` and a space, drag the folder named in the message (for example `themes-local/` of the old version) from the Finder into the Terminal window and press Return. `pwd` then shows the folder Terminal is in: it must be the folder of the old version named in the message. A `.DS_Store` can go: `rm .DS_Store` removes it. Do not delete a file whose name begins with `._`, move it out of the project instead: `mkdir -p ~/werkstatt-set-aside` creates the folder `werkstatt-set-aside` in your home folder, and `mv -i "._my-post.md" ~/werkstatt-set-aside/`, with the file name from the message between the quotation marks, moves the file there. If Terminal asks whether to overwrite a file, answer `n` and choose another folder. Create the backup again afterwards. From version 1.1.0 on, the backup no longer stops at such files: from `themes-local/` Werkstatt takes only the theme files, from `content/` and `pages/` only Markdown files, and it leaves out a file beginning with `._` that macOS wrote, wherever it is. A `.DS_Store` in the media folders or in the trash goes into the backup and does no harm there.
 
 ## Lists, categories and texts of the website
 
@@ -371,7 +375,7 @@ Werkstatt keeps its size limits deliberately fixed:
 
 ## Package integrity
 
-The file `werkstatt-1.0.0.zip.sha256` verifies the downloaded archive `werkstatt-1.0.0.zip`. After fully extracting, `verify_release.py` compares the program files with the internal file `MANIFEST.sha256`, as described above. This check is meant for the unchanged initial state; after your own editing, project files change as expected.
+The file `werkstatt-1.1.0.zip.sha256` verifies the downloaded archive `werkstatt-1.1.0.zip`. After fully extracting, `verify_release.py` compares the program files with the internal file `MANIFEST.sha256`, as described above. This check is meant for the unchanged initial state; after your own editing, project files change as expected.
 
 Optional local HTTP request diagnostics can be enabled for troubleshooting with `WERKSTATT_HTTP_LOG=1`. Only method, URL path and status are written to stderr; query strings, request bodies and filesystem paths are omitted.
 
@@ -391,26 +395,26 @@ Werkstatt ist eine lokale, autarke Python-Web-App zum Bearbeiten und Veröffentl
 
 ## Download prüfen und vollständig entpacken
 
-Werkstatt darf nicht direkt aus der geöffneten `.zip`-Datei gestartet werden. `werkstatt-1.0.0.zip` und `werkstatt-1.0.0.zip.sha256` in denselben Ordner herunterladen, die SHA-256-Prüfsumme prüfen und das Archiv anschließend vollständig in einen lokal beschreibbaren Ordner entpacken.
+Werkstatt darf nicht direkt aus der geöffneten `.zip`-Datei gestartet werden. `werkstatt-1.1.0.zip` und `werkstatt-1.1.0.zip.sha256` in denselben Ordner herunterladen, die SHA-256-Prüfsumme prüfen und das Archiv anschließend vollständig in einen lokal beschreibbaren Ordner entpacken.
 
 Linux:
 
 ```bash
-sha256sum -c werkstatt-1.0.0.zip.sha256
-unzip werkstatt-1.0.0.zip
+sha256sum -c werkstatt-1.1.0.zip.sha256
+unzip werkstatt-1.1.0.zip
 ```
 
 macOS:
 
 ```bash
-shasum -a 256 -c werkstatt-1.0.0.zip.sha256
-unzip werkstatt-1.0.0.zip
+shasum -a 256 -c werkstatt-1.1.0.zip.sha256
+unzip werkstatt-1.1.0.zip
 ```
 
 Windows PowerShell:
 
 ```powershell
-$archive = 'werkstatt-1.0.0.zip'
+$archive = 'werkstatt-1.1.0.zip'
 $expected = (Get-Content "$archive.sha256").Split()[0].ToLower()
 $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
 if ($actual -ne $expected) { throw 'SHA-256-Prüfsumme stimmt nicht' }
@@ -485,7 +489,7 @@ Das Archiv zuerst vollständig entpacken und dann doppelt auf `start-windows.bat
 py -3 werkstatt.py
 ```
 
-Der Starter verwendet zuerst den Windows-Python-Launcher und fällt auf einen passenden `python`-Befehl zurück. Er startet nicht mit Python unter 3.12. Erscheint Windows SmartScreen, nur nach erfolgreichem SHA256-Abgleich und nur für das unveränderte heruntergeladene Release über „Weitere Informationen“ fortfahren. Die Sicherheitsfunktion nicht systemweit deaktivieren.
+Der Starter verwendet zuerst den Windows-Python-Launcher und fällt auf einen passenden `python`-Befehl zurück. Er startet nicht mit Python unter 3.12. Erscheint Windows SmartScreen, nur nach erfolgreichem SHA256-Abgleich und nur für das unveränderte heruntergeladene Release über „Weitere Informationen“ fortfahren. Je nach Einstellung zeigt Windows stattdessen „Datei öffnen - Sicherheitswarnung“; dort unter denselben Bedingungen mit „Ausführen“ fortfahren. Windows fragt bei jedem Start erneut, bis der Haken in diesem Fenster entfernt ist. Die Sicherheitsfunktion nicht systemweit deaktivieren.
 
 Der Windows-Starter wird mit CRLF-Zeilenenden ausgeliefert und arbeitet auch in Pfaden mit Leerzeichen.
 
@@ -543,6 +547,8 @@ Port `7070` ist der Startwert. Ist er belegt, prüft Werkstatt lokal bis einschl
 Die im Terminal ausgegebene Adresse enthält den Sitzungsschlüssel dieses Laufs (`http://127.0.0.1:7070/?token=…`). Öffne Werkstatt über genau diese Adresse: Der Browser behält den Schlüssel für genau diese Adresse und arbeitet danach unter der schlichten Adresse weiter. Wer die schlichte Adresse in einem anderen Browser oder nach einem Neustart aufruft, sieht statt der Oberfläche einen kurzen Hinweis — die aktuelle Adresse steht im Werkstatt-Fenster oder liefert `--status`. Genau das hält ein anderes Konto auf demselben Rechner aus deinem Projekt heraus.
 
 Werkstatt verwendet eine bereits laufende Instanz desselben Projekts wieder. `--no-reuse` startet keine zweite: Die Option verweigert die Wiederverwendung, und da eine zweite schreibende Instanz für dasselbe Projekt nicht zulässig ist, bricht der Start mit einer Fehlermeldung ab. Für paralleles Arbeiten dient eine Kopie des Projektordners.
+
+**Ein Tab:** Werkstatt ist dafür gedacht, in einem einzigen Browser-Tab benutzt zu werden. In mehreren Tabs gleichzeitig können Aktionen aus einem veralteten Tab den falschen Eintrag treffen.
 
 **Mehrere Websites:** Jede Website ist ein eigener Werkstatt-Ordner; der Ordner enthält das Programm und die Daten genau dieser Website. Für eine zweite Website entpackst du das Werkstatt-Paket noch einmal in einen neuen Ordner und startest Werkstatt von dort. Beide können gleichzeitig laufen: Die zweite nimmt den nächsten freien Port, zum Beispiel `7071`.
 
@@ -651,8 +657,10 @@ Eine neue Version kommt in einen eigenen Ordner; der alte Ordner bleibt unverän
 2. Die alte Version beenden.
 3. Die neue Version in einen neuen, leeren Ordner entpacken. Nicht über den alten Ordner entpacken.
 4. Die neue Version starten und den ersten Start abschließen.
-5. Unter **Sicherung → Backup wiederherstellen** auf **Backup-Datei auswählen** klicken und das Backup aus dem Ordner `backups/` des alten Ordners wählen. Werkstatt übernimmt Beiträge, Seiten, Medien, Einstellungen, Menüs, Widgets, Kategorien, Tags, eigenes CSS, eigenes HTML und den Papierkorb.
+5. Unter **Sicherung → Backup wiederherstellen** auf **Backup-Datei auswählen** klicken und das Backup aus dem Ordner `backups/` des alten Ordners wählen. Werkstatt übernimmt Beiträge, Seiten, Medien, Einstellungen, Menüs, Widgets, Kategorien, Tags, eigenes CSS, eigenes HTML, eigene Themes und den Papierkorb.
 6. Die Website bauen und prüfen. Den alten Ordner behalten, bis im neuen alles funktioniert.
+
+Bricht das Backup in der alten Version mit einer Meldung zu einer Datei ab, nennt die Meldung die Datei. Eine Datei namens `.DS_Store`, zum Beispiel `themes-local/.DS_Store`, stammt vom Finder auf dem Mac: Er legt solche Dateien selbst an und zeigt sie nicht an. Eine Datei, deren Name mit `._` beginnt, zum Beispiel `content/._mein-beitrag.md`, kann ebenfalls von macOS stammen, das solche Dateien auf USB-Sticks und anderen nicht von Apple formatierten Datenträgern anlegt; sie kann aber auch eine eigene Datei sein. Im Terminal `cd` und ein Leerzeichen tippen, den in der Meldung genannten Ordner der alten Version (zum Beispiel `themes-local/`) aus dem Finder ins Terminal-Fenster ziehen und Enter drücken. `pwd` zeigt danach, in welchem Ordner das Terminal steht: Es muss der in der Meldung genannte Ordner der alten Version sein. Eine `.DS_Store` kann weg: `rm .DS_Store` entfernt sie. Eine Datei, deren Name mit `._` beginnt, nicht löschen, sondern aus dem Projekt verschieben: `mkdir -p ~/werkstatt-beiseite` legt im Benutzerordner den Ordner `werkstatt-beiseite` an, und `mv -i "._mein-beitrag.md" ~/werkstatt-beiseite/` mit dem Dateinamen aus der Meldung zwischen den Anführungszeichen verschiebt die Datei dorthin. Fragt das Terminal, ob es eine Datei überschreiben soll, mit `n` antworten und einen anderen Ordner wählen. Anschließend das Backup noch einmal erstellen. Ab Version 1.1.0 bricht das Backup an solchen Dateien nicht mehr ab: Aus `themes-local/` nimmt Werkstatt nur die Theme-Dateien mit, aus `content/` und `pages/` nur Markdown-Dateien, und eine Datei mit `._`, die macOS angelegt hat, lässt es überall weg. Eine `.DS_Store` in den Medienordnern oder im Papierkorb kommt mit ins Backup und stört dort nicht.
 
 ## Listen, Kategorien und Texte der Website
 
@@ -660,7 +668,7 @@ Eine neue Version kommt in einen eigenen Ordner; der alte Ordner bleibt unverän
 - **Beschreibung einer Kategorie:** Unter **Kategorien & Tags** auf eine Kategorie klicken und eine **Beschreibung** eintragen. Sie erscheint auf der Kategorieseite, in der Übersicht der Kategorien und als ihre Meta-Beschreibung.
 - **Kategorie nicht auf der Startseite oder im Feed:** Im selben Dialog sind **Auf der Startseite zeigen** und **Im RSS-Feed zeigen** ohne Änderung angehakt. Ohne Haken bleiben die Beiträge der Kategorie von der Startseite oder aus dem Feed fern; Kategorieseite, Archiv, Tags, Suche und Sitemap führen sie weiter.
 - **Header-Aufbau Minimal:** **Design → Farben & Darstellung → Header-Aufbau → Minimal** zeigt den Namen der Website ohne Slogan. Was sonst bleibt, entscheidet das Theme: Die meisten Themes blenden nur das Menü aus, Suche im Kopf und Hell/Dunkel-Schalter bleiben; Journal, Atelier und Notizbuch zeigen nur den Namen.
-- **Menü auf dem Handy:** **Design → Farben & Darstellung → Menü auf schmalen Bildschirmen** zeigt das Menü wie bisher ausgeklappt (Vorgabe) oder hinter einem Menü-Knopf. Auf Handys und in Fenstern bis 820 px Breite öffnet der Knopf Menü, Suche im Kopf und Hell/Dunkel-Schalter unter dem Kopf; ein Tipp auf einen Link, den Knopf oder Escape schließt es. Ohne JavaScript bleibt das Menü offen. **Text des Menü-Knopfs** ersetzt „Menü“. Beim Header-Aufbau **Minimal** bleibt der Kopf, wie das Theme ihn zeigt, ohne Knopf.
+- **Menü auf dem Handy:** **Design → Farben & Darstellung → Menü auf schmalen Bildschirmen** zeigt das Menü wie bisher ausgeklappt (Vorgabe) oder hinter einem Menü-Button. Auf Handys und in Fenstern bis 820 px Breite öffnet der Button Menü, Suche im Kopf und Hell/Dunkel-Schalter unter dem Kopf; ein Tipp auf einen Link, den Button oder Escape schließt es. Ohne JavaScript bleibt das Menü offen. **Text des Menü-Buttons** ersetzt „Menü“. Beim Header-Aufbau **Minimal** bleibt der Kopf, wie das Theme ihn zeigt, ohne Button.
 - **Weiterlesen am Beitragsende:** **Design → Öffentliche Beitragsinfos → Am Beitragsende** zeigt nichts (Vorgabe), den vorherigen und nächsten Beitrag, weitere Beiträge mit gleichem Tag oder gleicher Kategorie oder beides. Weitere Beiträge mit mehr gemeinsamen Tags stehen vorn, danach die neueren; **Anzahl weiterer Beiträge** legt fest, wie viele, 1 bis 10 (Vorgabe 3). Entwürfe und geplante Beiträge erscheinen nie. Die Texte **Vorheriger Beitrag**, **Nächster Beitrag** und **Weitere Beiträge** lassen sich durch eigene ersetzen; leere Felder behalten den Standardtext in der Sprache der Website.
 - **Titel der Seiten:** **Design → SEO & Vorschau → Website-Name im Titel** hängt den Namen der Website an den Titel einer Seite: überall (Vorgabe), nur im Browser-Titel und nicht in der Linkvorschau oder nirgends; die Startseite behält ihren Titel. **Eigenen SEO-Titel unverändert übernehmen** setzt einen SEO-Titel ohne Website-Namen in den Browser-Titel. **Titel in Linkvorschau und strukturierten Daten** nimmt den SEO-Titel, falls vorhanden (Vorgabe), oder den Titel des Beitrags bzw. der Seite. **Trennzeichen** legt das Zeichen zwischen Titel und Website-Name fest (Vorgabe ·).
 - **Inhalt des RSS-Feeds:** **Design → SEO & Vorschau → Inhalt des RSS-Feeds** bietet **Kurztext** (Vorgabe): Jeder Eintrag enthält den Kurztext des Beitrags. **Ganzer Beitrag** nimmt den vollständigen Text mit Überschriften, Listen, Links und Bildern wie auf der Website dazu; der Kurztext bleibt seine Beschreibung. Links und Bilder erhalten vollständige Adressen aus der Basis-URL unter **Design → Website**. Bilder behalten die für sie gewählte Größe: Jedes trägt Breite und Höhe, höchstens so breit wie seine Größe (klein 320, mittel 640, groß 960 Pixel). **Beiträge im RSS-Feed** legt fest, wie viele der neuesten Beiträge er enthält, 1 bis 100 (Vorgabe 20).
@@ -674,10 +682,10 @@ Eine neue Version kommt in einen eigenen Ordner; der alte Ordner bleibt unverän
 - **Footer-Text:** **Design → Footer & Update-Hinweis → Footer-Text** ist eine Zeile Text unter der Copyright-Zeile. Ein Link darin wird wie in Markdown geschrieben, `[Text](Adresse)`; eine Adresse innerhalb der Website beginnt mit `/`, zum Beispiel `[Impressum](/impressum/)`. Alles andere bleibt Text, wie du ihn eingegeben hast.
 - **Suche ohne JavaScript:** Besucher ohne JavaScript sehen auf der Suchseite statt der Trefferliste einen Hinweis. Ohne Änderung nennt er das Archiv, die Tags und die Kategorien, soweit sie eingeschaltet sind, mit ihren Namen auf der Website und als Links. **Struktur → Suche → Hinweis für Besucher ohne JavaScript** nimmt einen eigenen Text auf; ein leeres Feld behält den automatischen Hinweis.
 - **Text unter Suchtreffern:** **Struktur → Suche → Text unter Suchtreffern** zeigt entweder die **Textstelle mit Suchwort** (Vorgabe) oder den **Kurztext des Beitrags** wie in den Beitragslisten: den eigenen Kurztext oder die ersten Wörter des Textes. **Suchwörter in den Treffern hervorheben** markiert jedes Suchwort in diesem Text.
-- **Link-Optionen der Menüpunkte:** Unter **Menüs** hat jeder Menüpunkt **Link-Optionen**: **In neuem Fenster öffnen** und die `rel`-Werte `nofollow`, `sponsored`, `ugc`, `noopener` und `noreferrer`. Ohne Änderung ist alles aus; der Menüpunkt bekommt genau das, was angehakt ist. Der Knopf zum Hinzufügen steht neben der Überschrift jedes Menüs. Auch Links in Texten und in HTML-Widgets bekommen nur die `rel`-Werte, die im Text stehen oder im Link-Dialog gewählt sind; **In neuem Fenster öffnen** fügt kein eigenes `rel` hinzu.
+- **Link-Optionen der Menüpunkte:** Unter **Menüs** hat jeder Menüpunkt **Link-Optionen**: **In neuem Fenster öffnen** und die `rel`-Werte `nofollow`, `sponsored`, `ugc`, `noopener` und `noreferrer`. Ohne Änderung ist alles aus; der Menüpunkt bekommt genau das, was angehakt ist. Der Button zum Hinzufügen steht neben der Überschrift jedes Menüs. Auch Links in Texten und in HTML-Widgets bekommen nur die `rel`-Werte, die im Text stehen oder im Link-Dialog gewählt sind; **In neuem Fenster öffnen** fügt kein eigenes `rel` hinzu.
 - **Links und Rückgängig im Editor:** Steht der Cursor in einem Link oder ist er markiert, öffnet **Link** den Dialog **Link bearbeiten** mit Text, Adresse, neuem Fenster und den `rel`-Werten; **Übernehmen** ersetzt den Link, weitere Angaben und sein Titel bleiben, und **Link entfernen, Text behalten** löst ihn auf. **↶** (Rückgängig) und **↷** (Wiederholen) in der Formatleiste nehmen wie Strg/Cmd+Z und Strg/Cmd+Umschalt+Z das Tippen und jede Änderung über die Leiste zurück; der Verlauf gehört zum geöffneten Eintrag und beginnt beim nächsten neu.
 - **Eigenes CSS je Seitenart:** `<body>` nennt die Art der Seite in `data-page`: `home`, `post`, `page`, `category`, `tag`, `archive`, `categories`, `tags`, `posts`, `search` oder `404`. Beiträge und Seiten tragen zusätzlich `data-slug`, Beiträge mit Kategorie und Kategorieseiten `data-category`, Tag-Seiten `data-tag`, jeweils mit dem Adressteil; die Startseite nennt in `data-home`, was sie zeigt (`posts`, `categories` oder `page`). Beispiel in `static/custom.css`: `body[data-page="category"][data-category="konten"] h1 { … }`.
-- **Hell/Dunkel-Schalter für Besucher:** **Design → Farben & Darstellung → Hell/Dunkel-Schalter für Besucher** setzt einen Knopf in die Kopfzeile der Website. Er zeigt einen Mond, solange die Seite hell ist, und eine Sonne, solange sie dunkel ist: die Ansicht, zu der ein Klick führt. Die Wahl eines Besuchers bleibt in seinem Browser gespeichert; ohne JavaScript erscheint der Knopf nicht. Er ist ohne Änderung aus und erscheint nicht bei eigenen Farben oder bei einem Theme, das immer dunkel ist.
+- **Hell/Dunkel-Schalter für Besucher:** **Design → Farben & Darstellung → Hell/Dunkel-Schalter für Besucher** setzt einen Button in die Kopfzeile der Website. Er zeigt einen Mond, solange die Seite hell ist, und eine Sonne, solange sie dunkel ist: die Ansicht, zu der ein Klick führt. Die Wahl eines Besuchers bleibt in seinem Browser gespeichert; ohne JavaScript erscheint der Button nicht. Er ist ohne Änderung aus und erscheint nicht bei eigenen Farben oder bei einem Theme, das immer dunkel ist.
 - **Eigene Schriften und Symbole:** Schriftdateien (`woff2`, `woff`, `ttf`, `otf`) werden unter **Medien** als Download hochgeladen und in `static/custom.css` mit `@font-face` und `url(/downloads/…)` eingebunden. Bilder und Schriften dürfen auch als `data:`-Adressen im Stylesheet stehen, SVG-Symbole ebenso; eine SVG führt dort kein Skript aus. SVG-Dateien selbst nimmt die Mediathek nicht an.
 
 ## Wichtige Projektpfade
@@ -712,7 +720,7 @@ Bilder und Downloads innerhalb von Markdown-Inhalten sollten wurzelrelativ notie
 
 Unter **Design → Öffentliche Beitragsinfos** kann die Option **Fediverse-Teilen unter Beiträgen anzeigen** aktiviert werden. Sie ist standardmäßig ausgeschaltet.
 
-- **Darstellung des Teilen-Kastens** (`fediverse_share_style`): *Kompakt* ist eine Zeile „Gefällt dir der Beitrag? Teile ihn auf deiner Instanz.“ mit zwei Knöpfen: **Im Fediverse teilen** öffnet das Feld für die Instanz mit dem Datenschutz-Hinweis (Esc schließt es wieder), **Link kopieren** kopiert die Beitragsadresse sofort und zeigt sie zum Selbst-Kopieren, wenn der Browser das Kopieren nicht erlaubt. Ohne JavaScript bleibt der kompakte Kasten ausgeblendet, weil dann nichts darin funktioniert. *Ausführlich* ist der größere Kasten mit immer offenem Feld und offener Adresse. Neue Projekte und **Design zurücksetzen** beginnen mit kompakt; eine Website, die nie gewählt hat, behält den ausführlichen Kasten unverändert. Regeln und Skript des kompakten Kastens werden nur geschrieben, wenn er gewählt ist.
+- **Darstellung des Teilen-Kastens** (`fediverse_share_style`): *Kompakt* ist eine Zeile „Gefällt dir der Beitrag? Teile ihn auf deiner Instanz.“ mit zwei Buttons: **Im Fediverse teilen** öffnet das Feld für die Instanz mit dem Datenschutz-Hinweis (Esc schließt es wieder), **Link kopieren** kopiert die Beitragsadresse sofort und zeigt sie zum Selbst-Kopieren, wenn der Browser das Kopieren nicht erlaubt. Ohne JavaScript bleibt der kompakte Kasten ausgeblendet, weil dann nichts darin funktioniert. *Ausführlich* ist der größere Kasten mit immer offenem Feld und offener Adresse. Neue Projekte und **Design zurücksetzen** beginnen mit kompakt; eine Website, die nie gewählt hat, behält den ausführlichen Kasten unverändert. Regeln und Skript des kompakten Kastens werden nur geschrieben, wenn er gewählt ist.
 - Die Box wird ausschließlich unter einzelnen Beitragsdetailseiten ausgegeben. Statische Seiten, Startseite, Beitragsübersichten, Kategorien, Tags, Archiv, Suche, RSS und Sitemap erhalten keine Box.
 - Werkstatt erzeugt kontrolliertes HTML und das lokale Skript `assets/fediverse-share.js`; Beiträge selbst enthalten keinen frei ausführbaren JavaScript-Code und keine Inline-Eventhandler. Auch die übrigen ausführbaren Skripte der fertigen öffentlichen Website werden ausschließlich als lokale Dateien referenziert; JSON-LD-Metadaten bleiben nicht ausführbare strukturierte Daten.
 - Der Besucher gibt die Domain seiner Fediverse-Instanz ein. Der Browser versucht die Software über NodeInfo zu erkennen und unterstützt gezielte Pfade für Mastodon-kompatible Systeme, Lemmy, Friendica, Hubzilla und Diaspora. Scheitert die Erkennung oder wird sie durch CORS blockiert, wird der Mastodon-kompatible `/share?text=`-Pfad verwendet.
@@ -753,7 +761,7 @@ Die Größengrenzen sind bewusst fest eingestellt:
 
 ## Paketintegrität
 
-Die Datei `werkstatt-1.0.0.zip.sha256` prüft das heruntergeladene Archiv `werkstatt-1.0.0.zip`. Nach dem vollständigen Entpacken vergleicht `verify_release.py` die Programmdateien mit der internen Datei `MANIFEST.sha256`:
+Die Datei `werkstatt-1.1.0.zip.sha256` prüft das heruntergeladene Archiv `werkstatt-1.1.0.zip`. Nach dem vollständigen Entpacken vergleicht `verify_release.py` die Programmdateien mit der internen Datei `MANIFEST.sha256`:
 
 ```bash
 python3 verify_release.py

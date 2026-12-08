@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * Werkstatt – © 2026 Jools – https://kjojo.de
+ * GNU AGPL v3 with additional terms under section 7, see LICENSE */
 /* Katalog 2026: nummerierter Index, Haarlinien statt Karten, ein elektrischer Akzent. */
 :root { --bg:#f4f1ea; --panel:#fcfaf5; --panel-soft:#ebe7dc; --text:#1b1813; --muted:#5a544a; --line:#d8d2c4; --code-bg:#ebe7dc; --font-main:system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif; --font-mono:ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
 @media (prefers-color-scheme: dark) { :root[data-color-mode="auto"] { --bg:#141310; --panel:#1e1c18; --panel-soft:#262420; --text:#f1ede3; --muted:#b4ad9e; --line:#474337; --code-bg:#0b0a08; } }
